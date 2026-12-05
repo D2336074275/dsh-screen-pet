@@ -1,6 +1,6 @@
 param(
   [Parameter(Mandatory = $true)]
-  [ValidateSet('windows', 'pos', 'tap', 'move', 'wheel', 'type', 'key', 'clicktext', 'focus', 'fg', 'hit', 'controls')]
+  [ValidateSet('windows', 'pos', 'tap', 'move', 'wheel', 'type', 'key', 'clicktext', 'focus', 'fg', 'hit', 'controls', 'idle')]
   [string]$Action,
   [int]$X = 0,
   [int]$Y = 0,
@@ -15,6 +15,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
+$OutputEncoding = [System.Text.Encoding]::UTF8
 if (-not $Allow) {
   [Console]::Error.WriteLine('touch-disabled: this script only runs through the dsh-screen-pet tool.')
   exit 3
@@ -38,6 +40,10 @@ public static class W32
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -46,6 +52,8 @@ public static class W32
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
+    [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+    [DllImport("kernel32.dll")] public static extern uint GetTickCount();
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
     [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
 
@@ -53,6 +61,7 @@ public static class W32
 
     [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+    [StructLayout(LayoutKind.Sequential)] public struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
     [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
     [StructLayout(LayoutKind.Explicit, Size = 40)] public struct INPUT { [FieldOffset(0)] public uint type; [FieldOffset(8)] public KEYBDINPUT ki; }
 
@@ -114,6 +123,14 @@ public static class W32
         SetCursorPos(x, y);
         System.Threading.Thread.Sleep(40);
         for (int i = 0; i < Math.Abs(notches); i++) mouse_event(0x0800, 0, 0, (uint)(notches > 0 ? 120 : -120), UIntPtr.Zero);
+    }
+
+    public static uint IdleMs()
+    {
+        LASTINPUTINFO li = new LASTINPUTINFO();
+        li.cbSize = (uint)Marshal.SizeOf(typeof(LASTINPUTINFO));
+        if (!GetLastInputInfo(ref li)) return 0;
+        return GetTickCount() - li.dwTime;
     }
 
     public static string[] ListWindows()
@@ -201,7 +218,18 @@ public static class W32
         IntPtr h = new IntPtr(handle);
         ShowWindow(h, 9);
         System.Threading.Thread.Sleep(80);
-        return SetForegroundWindow(h);
+        IntPtr fg = GetForegroundWindow();
+        uint pid;
+        uint fgThread = GetWindowThreadProcessId(fg, out pid);
+        uint thisThread = GetCurrentThreadId();
+        bool ok = false;
+        if (fgThread != 0 && fgThread != thisThread && AttachThreadInput(thisThread, fgThread, true)) {
+            ok = BringWindowToTop(h) & SetForegroundWindow(h);
+            AttachThreadInput(thisThread, fgThread, false);
+        } else {
+            ok = BringWindowToTop(h) & SetForegroundWindow(h);
+        }
+        return ok;
     }
 }
 '@
@@ -251,6 +279,9 @@ try {
       $v = [System.Windows.Forms.SystemInformation]::VirtualScreen
       "CURSOR`t$($p.X)`t$($p.Y)"
       "VIRTUAL`t$($v.X)`t$($v.Y)`t$($v.Width)`t$($v.Height)"
+    }
+    'idle' {
+      "IDLE`t$([W32]::IdleMs())"
     }
     'focus' {
       if (-not $Window) { throw 'window-required' }
