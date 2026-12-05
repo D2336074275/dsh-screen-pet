@@ -16,7 +16,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if (-not $Allow) {
-  [Console]::Error.WriteLine('touch-disabled: this script only runs through the dsh-tool-screen tool.')
+  [Console]::Error.WriteLine('touch-disabled: this script only runs through the dsh-screen-pet tool.')
   exit 3
 }
 

@@ -1,4 +1,4 @@
-# dsh-tool-screen
+# dsh-screen-pet
 
 DeepSeek Harness（DSH）插件：**看屏幕 + 调皮模式（桌面点击/输入）+ 桌宠漫游**。
 
@@ -33,10 +33,10 @@ DeepSeek Harness（DSH）插件：**看屏幕 + 调皮模式（桌面点击/输�
 
 ### 方式 B：手动
 
-1. 把仓库放到例如 `D:\plugins\dsh-tool-screen`
+1. 把仓库放到例如 `D:\plugins\dsh-screen-pet`
 2. 编辑 `%USERPROFILE%\.dsh\profiles\desktop\package.json`：
-   - `dependencies` 加 `"dsh-tool-screen": "link:D:/plugins/dsh-tool-screen"`
-   - `dsh.profile.bundles` 加 `"dsh-tool-screen"`
+   - `dependencies` 加 `"dsh-screen-pet": "link:D:/plugins/dsh-screen-pet"`
+   - `dsh.profile.bundles` 加 `"dsh-screen-pet"`
 3. 在 profile 目录跑 `pnpm install`，重启 DSH
 
 > 注意：DSH 安装插件时是把插件**复制**进 `node_modules`。改完源码要重新
@@ -44,7 +44,7 @@ DeepSeek Harness（DSH）插件：**看屏幕 + 调皮模式（桌面点击/输�
 
 ## 调皮模式
 
-开关文件：`%USERPROFILE%\.dsh\dsh-tool-screen\touch.json`
+开关文件：`%USERPROFILE%\.dsh\dsh-screen-pet\touch.json`
 
 ```json
 { "enabled": true, "privacy": 1 }
@@ -69,7 +69,7 @@ DeepSeek Harness（DSH）插件：**看屏幕 + 调皮模式（桌面点击/输�
 ## 卸载
 
 ```
-plugin_manager remove_bundle target=dsh-tool-screen
+plugin_manager remove_bundle target=dsh-screen-pet
 ```
 
 然后从 `%USERPROFILE%\.dsh\profiles\desktop\package.json` 里删掉依赖和 bundle 项。

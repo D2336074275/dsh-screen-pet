@@ -1,5 +1,5 @@
 {
-  "name": "dsh-tool-screen",
+  "name": "dsh-screen-pet",
   "version": "1.2.1",
   "description": "Eyes and fingers on the Windows desktop: screen_snapshot for peeking, desktop_touch for playful click/type automation behind a user-facing switch.",
   "type": "module",
