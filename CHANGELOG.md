@@ -1,3 +1,10 @@
+## 1.7.0 (2026-12-06)
+
+- 桌宠说话改用「大肥鱼」的 Edge TTS 声音（zh-CN-XiaoyiNeural），失败回退 SAPI；`lib/speak.ps1` 重写，播放用 WPF MediaPlayer。
+- 新增语音口令监听（`lib/listen.ps1`，zh-CN 听写）：「小鱼，打开微信 / 放音乐 / 暂停 / 安静 / 打开调皮模式…」，听到唤醒词先答「小鱼收到」再执行。
+- `/touch` 支持全部开关：voice/listen/ambient/pause/open/context/screen/roam/sensitive；`/touch status` 汇总显示。
+- 自动关怀新增独立开关 autoPause / autoOpen。
+
 # Changelog
 
 ## 1.6.1 (2026-12-06)
