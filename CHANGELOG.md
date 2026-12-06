@@ -1,3 +1,7 @@
+## 1.7.4 (2026-12-06)
+
+- 去掉 `listen.ps1` 的全局互斥量（它会把监听进程秒退，日志里只有 listener started 没有 ready）；监听恢复，单实例交给插件层控制。
+
 ## 1.7.3 (2026-12-06)
 
 - 彻底去掉 SAPI 回退：Edge TTS 失败时重试后保持安静并记 `SPOKEN_FAIL`，不会再冒出系统 Huihui 的声音；要系统音必须显式 `-Engine sapi`。
