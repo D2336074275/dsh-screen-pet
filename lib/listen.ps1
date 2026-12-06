@@ -10,13 +10,6 @@ function Write-Line([string]$line) {
 
 Add-Type -AssemblyName System.Speech
 
-# Single instance: only one listener may own the microphone.
-$script:listenMutex = $null
-try {
-  $script:listenMutex = New-Object System.Threading.Mutex($false, 'Global\DshPetListenerV1')
-  if (-not $script:listenMutex.WaitOne(0)) { exit 0 }
-} catch { }
-
 $engine = $null
 try {
   $ci = [System.Globalization.CultureInfo]::GetCultureInfo($Culture)
