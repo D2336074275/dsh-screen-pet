@@ -1,6 +1,6 @@
 param(
   [Parameter(Mandatory = $true)]
-  [ValidateSet('windows', 'pos', 'tap', 'move', 'wheel', 'type', 'key', 'clicktext', 'focus', 'fg', 'hit', 'controls', 'idle')]
+  [ValidateSet('windows', 'pos', 'tap', 'move', 'wheel', 'type', 'key', 'clicktext', 'focus', 'fg', 'hit', 'controls', 'idle', 'mediakey')]
   [string]$Action,
   [int]$X = 0,
   [int]$Y = 0,
@@ -282,6 +282,16 @@ try {
     }
     'idle' {
       "IDLE`t$([W32]::IdleMs())"
+    }
+    'mediakey' {
+      if (-not $Keys) { throw 'keys-required' }
+      $mediaMap = @{ 'playpause' = 0xB3; 'play' = 0xB3; 'pause' = 0xB3; 'next' = 0xB0; 'prev' = 0xB1; 'previous' = 0xB1; 'stop' = 0xB2 }
+      $vk = $mediaMap[$Keys.ToLowerInvariant()]
+      if (-not $vk) { throw "unknown-mediakey: $Keys" }
+      [W32]::KeyDown([uint16]$vk)
+      Start-Sleep -Milliseconds 60
+      [W32]::KeyUp([uint16]$vk)
+      "MEDIAKEY`t$Keys"
     }
     'focus' {
       if (-not $Window) { throw 'window-required' }
