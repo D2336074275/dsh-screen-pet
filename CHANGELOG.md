@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.0 (2026-12-06)
+
+- 新增自动关怀（绑定调皮模式，等级 2/3）：
+  - 插件加载时自动检查 `dsh-pet`，缺失则用 npm 安装并写进 desktop profile bundles（日志 `~/.dsh/dsh-screen-pet/pet-install.log`）。
+  - 自动扫描本机可启动软件（开始菜单 + 注册表），分类缓存 `apps.json`；新增 `pet_apps` 工具。
+  - 电脑闲置 ≥10 分钟后自动打开音乐/视频/浏览器（优先音乐/视频），音乐类若没在播会补按播放键；每天 ≤6 次、间隔 ≥30 分钟。
+  - 检测到音乐/视频在播且闲置 ≥3 分钟时按一次播放/暂停键（15 分钟冷却）。
+  - 自己打开的窗口 5 分钟内不点；只戳用户主动打开的前台窗口；敏感软件与危险按钮永不操作。
+  - 新增 `pet_companion` 工具（status/on/off/tick/apps/pet）。
+- `input.ps1` 新增 `mediakey`（playpause/next/prev/stop）；新增 `apps.ps1`、`media.ps1`、`install-pet.ps1`。
+- 修复 `apps.ps1` 的 BOM 与 PowerShell 5.1 中文注释坑；过滤「卸载 xxx」类快捷方式。
+
 ## 1.5.2 (2026-12-06)
 
 - 隐私等级 3 改为「只点桌宠身边的按钮（范围放宽）」；不再随机点屏幕空白。

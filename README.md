@@ -13,15 +13,19 @@ DeepSeek Harness（DSH）插件：**看屏幕 + 调皮模式（桌面点击/输�
 | `desktop_touch` | 像手指一样操作桌面：列窗口、点坐标、按控件文字点击、输入、快捷键、滚轮、激活窗口、开关调皮模式 |
 | `pet_roam` | 桌宠自主漫游：随机走路（螃蟹走路/原地漂浮踏步/原地左转奔跑）+ 按隐私等级随机戳一下；等级 2 只点**身边**的安全按钮；`set_sensitive true` 可选允许点敏感软件（微信/QQ/支付/银行等，默认跳过） |
 | `pet_context` | 让桌宠「知道你在干嘛」：读监控帧的前台窗口标题/进程，归类后说一句相关的话；`now` 立即看一眼、`auto` 自动察觉（默认开）、`self` 自报、`screen on/off` 画面内容 OCR（默认关） |
+| `pet_apps` | 扫描本机可启动软件（开始菜单快捷方式 + 注册表卸载项），按音乐/视频/浏览器/游戏/办公/敏感/其他归档；`scan` 重新扫描、`list` 看摘要 |
+| `pet_companion` | 自动陪伴（等级 2/3）：闲置 10 分钟后自动打开音乐/视频/浏览器；你在放音乐/视频时帮忙按暂停；启动时缺 dsh-pet 会自动安装并启用。`status/on/off/tick/apps/pet` |
 
 `desktop_touch` 和 `pet_roam` 都受「调皮模式」总开关控制，**默认关闭**。`screen_monitor` 默认开启（每 10 秒一帧，只存内存），`screen_monitor action=stop` 可关。
+
+自动陪伴（v1.6.0）也绑定调皮模式：等级 2/3 且电脑闲置时才会替你开软件；等级 1 只走路不碰窗口。启动时会扫描一次已安装软件并缓存到 `%USERPROFILE%\.dsh\dsh-screen-pet\apps.json`；缺 `dsh-pet` 时用 npm 自动安装。
 
 ## 环境要求
 
 - Windows 10 / 11
 - DSH 桌面端（desktop profile），版本 >= 0.2.2-rc.1
 - PowerShell 5.1（系统自带）
-- 可选：`dsh-pet` 桌宠插件（用于点击时弹「戳一下~」气泡；没装也能用，只是没有气泡）
+- `dsh-pet` 桌宠插件（v1.6.0 起：插件加载时自动检查并安装/启用；没装时先用本地临时宠物）
 
 ## 安装
 
@@ -55,6 +59,14 @@ DeepSeek Harness（DSH）插件：**看屏幕 + 调皮模式（桌面点击/输�
 - 斜杠命令：`/touch on`、`/touch off`、`/touch status`、`/touch privacy 1|2|3`
 - 或 `desktop_touch` 的 `action=switch` / `action=status`
 - 关闭时点击/输入类动作会直接拒绝执行
+
+### 自动陪伴（v1.6.0）
+
+- 插件加载时检查 `dsh-pet`：没装就 `npm install dsh-pet@latest` 并写进 desktop profile 的 bundles（日志 `~/.dsh/dsh-screen-pet/pet-install.log`）。
+- 首次/按需扫描已安装软件（开始菜单 + 注册表），缓存 `apps.json`（分类：music/video/browser/game/office/sensitive/other）。
+- 调皮模式等级 2/3 且电脑**闲置 ≥10 分钟**时：随机打开音乐/视频/浏览器（音乐、视频优先；音乐类打开后若无播放会按一次播放键；每天最多 6 次，间隔 ≥30 分钟）。
+- 检测到你在放音乐/视频且**闲置 ≥3 分钟**时，按一次播放/暂停键（帮你暂停），15 分钟冷却。
+- 桌宠自己打开的窗口 5 分钟内绝不点击；**只有你主动打开的前台窗口**才会被"手贱"戳。敏感软件（微信/QQ/支付/银行等）默认完全跳过；关闭/确认/删除/支付类按钮永不点。
 
 ### 隐私等级（乱点的冒险程度）
 
