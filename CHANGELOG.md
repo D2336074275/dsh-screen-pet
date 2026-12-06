@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.1 (2026-12-06)
+
+- 桌宠说话有声音：新增 `lib/speak.ps1`，用 Windows SAPI 中文语音朗读桌宠气泡（默认开启）。
+- `pet_context voice on|off` / `/touch voice off` 可静音或恢复；日志 `~/.dsh/dsh-screen-pet/voice.log`。
+
 ## 1.6.0 (2026-12-06)
 
 - 新增自动关怀（绑定调皮模式，等级 2/3）：
