@@ -68,10 +68,13 @@ DeepSeek Harness（DSH）插件：**看屏幕 + 调皮模式（桌面点击/输�
 - 检测到你在放音乐/视频且**闲置 ≥3 分钟**时，按一次播放/暂停键（帮你暂停），15 分钟冷却。
 - 桌宠自己打开的窗口 5 分钟内绝不点击；**只有你主动打开的前台窗口**才会被"手贱"戳。敏感软件（微信/QQ/支付/银行等）默认完全跳过；关闭/确认/删除/支付类按钮永不点。
 
-### 说话有声音（v1.6.1）
+### 说话有声音 + 语音口令（v1.7.0）
 
-- 桌宠每次弹气泡都会用 Windows 中文语音念出来（SAPI zh-CN，默认有声音）。
-- 静音：`pet_context action=voice enabled=false` 或 `/touch voice off`；重新打开用 `enabled=true` / `/touch voice on`。
+- 桌宠弹气泡时用「大肥鱼」的 Edge TTS 声音（`zh-CN-XiaoyiNeural`）朗读；失败自动回退 Windows SAPI。引擎可切：`voiceEngine: edge|sapi`。
+- 监听麦克风：说「小鱼，打开微信」「小鱼，放音乐」「小鱼，暂停」「小鱼，安静」等，桌宠答「小鱼收到」并执行；唤醒词：小鱼/小余/小鱼儿/大肥鱼。
+- **所有开关**：`/touch <名字> on|off`，`/touch status` 看全部；也可直接说「小鱼，把语音关掉」等。
+  `voice`（说话）、`listen`（听口令）、`ambient`（自动关怀）、`pause`（自动暂停）、`open`（自动开软件）、`context`（上下文感知）、`screen`（画面 OCR）、`roam`（桌宠溜达）、`sensitive`（敏感软件）。
+- 默认：voice/listen/ambient/pause/open/context 开；screen 关；sensitive 关；roam 跟随调皮模式。
 
 ### 隐私等级（乱点的冒险程度）
 
