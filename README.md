@@ -70,7 +70,7 @@ DeepSeek Harness（DSH）插件：**看屏幕 + 调皮模式（桌面点击/输�
 
 ### 说话有声音 + 语音口令（v1.7.0）
 
-- 桌宠弹气泡时用「大肥鱼」的 Edge TTS 声音（`zh-CN-XiaoxuanNeural`）朗读；失败自动回退 Windows SAPI。引擎可切：`voiceEngine: edge|sapi`。
+- 桌宠弹气泡时用「大肥鱼」的 Edge TTS 声音（`zh-CN-XiaoyiNeural`）朗读；失败自动回退 Windows SAPI。引擎可切：`voiceEngine: edge|sapi`。
 - 监听麦克风：说「小鱼，打开微信」「小鱼，放音乐」「小鱼，暂停」「小鱼，安静」等，桌宠答「小鱼收到」并执行；唤醒词：小鱼/小余/小鱼儿/大肥鱼。
 - **所有开关**：`/touch <名字> on|off`，`/touch status` 看全部；也可直接说「小鱼，把语音关掉」等。
   `voice`（说话）、`listen`（听口令）、`ambient`（自动关怀）、`pause`（自动暂停）、`open`（自动开软件）、`context`（上下文感知）、`screen`（画面 OCR）、`roam`（桌宠溜达）、`sensitive`（敏感软件）。

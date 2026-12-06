@@ -1,7 +1,7 @@
 param(
   [Parameter(Mandatory = $true)][string]$Text,
   [ValidateSet('edge', 'sapi')][string]$Engine = 'edge',
-  [string]$Voice = 'zh-CN-XiaoxuanNeural',
+  [string]$Voice = 'zh-CN-XiaoyiNeural',
   [double]$Volume = 0.9,
   [string]$OutFile = ''
 )
@@ -13,48 +13,48 @@ function Write-Line([string]$line) {
 
 function Invoke-EdgeSpeak {
   param([string]$text)
+  $voices = @($Voice, 'zh-CN-XiaoxiaoNeural', 'zh-CN-XiaoxuanNeural') | Select-Object -Unique
   $ports = @(56580, 57653, 57553)
-  $audioUrl = $null
-  foreach ($port in $ports) {
-    for ($attempt = 1; $attempt -le 2; $attempt++) {
-      try {
-        $body = @{ text = $text; voice = $Voice } | ConvertTo-Json -Compress
-        $bytes = [System.Text.Encoding]::UTF8.GetBytes($body)
-        $resp = Invoke-RestMethod -Uri ("http://127.0.0.1:$port/dsh-tts-api/speak") -Method Post -ContentType 'application/json; charset=utf-8' -Body $bytes -TimeoutSec 30
-        if ($resp -and $resp.url) {
-          $candidate = "http://127.0.0.1:$port" + [string]$resp.url
-          $tmp = Join-Path $env:TEMP ("dsh_pet_voice_" + [guid]::NewGuid().ToString('N') + ".mp3")
-          Invoke-WebRequest -Uri $candidate -OutFile $tmp -TimeoutSec 40 | Out-Null
-          if ((Get-Item $tmp).Length -gt 2000) {
-            $audioUrl = $tmp
-            break
+  foreach ($v in $voices) {
+    foreach ($port in $ports) {
+      for ($attempt = 1; $attempt -le 3; $attempt++) {
+        try {
+          $body = @{ text = $text; voice = $v } | ConvertTo-Json -Compress
+          $bytes = [System.Text.Encoding]::UTF8.GetBytes($body)
+          $resp = Invoke-RestMethod -Uri ("http://127.0.0.1:$port/dsh-tts-api/speak") -Method Post -ContentType 'application/json; charset=utf-8' -Body $bytes -TimeoutSec 30
+          if ($resp -and $resp.url) {
+            $candidate = "http://127.0.0.1:$port" + [string]$resp.url
+            $tmp = Join-Path $env:TEMP ("dsh_pet_voice_" + [guid]::NewGuid().ToString('N') + ".mp3")
+            Invoke-WebRequest -Uri $candidate -OutFile $tmp -TimeoutSec 40 | Out-Null
+            if ((Get-Item $tmp).Length -gt 2000) {
+              Add-Type -AssemblyName PresentationCore
+              $player = New-Object System.Windows.Media.MediaPlayer
+              $player.Volume = [Math]::Min(1.0, [Math]::Max(0.0, $Volume))
+              $player.Open([Uri]$tmp)
+              for ($i = 0; $i -lt 60; $i++) {
+                Start-Sleep -Milliseconds 100
+                if ($player.NaturalDuration.HasTimeSpan) { break }
+              }
+              $player.Play()
+              if ($player.NaturalDuration.HasTimeSpan) {
+                $ms = [int]$player.NaturalDuration.TimeSpan.TotalMilliseconds
+                Start-Sleep -Milliseconds ($ms + 500)
+              } else {
+                Start-Sleep -Seconds 4
+              }
+              $player.Close()
+              Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+              Write-Line ("VOICE_USED " + $v)
+              return $true
+            }
+            Remove-Item $tmp -Force -ErrorAction SilentlyContinue
           }
-          Remove-Item $tmp -Force -ErrorAction SilentlyContinue
-        }
-      } catch { }
-      Start-Sleep -Milliseconds 600
+        } catch { }
+        Start-Sleep -Milliseconds 500
+      }
     }
-    if ($audioUrl) { break }
   }
-  if (-not $audioUrl) { return $false }
-  Add-Type -AssemblyName PresentationCore
-  $player = New-Object System.Windows.Media.MediaPlayer
-  $player.Volume = [Math]::Min(1.0, [Math]::Max(0.0, $Volume))
-  $player.Open([Uri]$audioUrl)
-  for ($i = 0; $i -lt 60; $i++) {
-    Start-Sleep -Milliseconds 100
-    if ($player.NaturalDuration.HasTimeSpan) { break }
-  }
-  $player.Play()
-  if ($player.NaturalDuration.HasTimeSpan) {
-    $ms = [int]$player.NaturalDuration.TimeSpan.TotalMilliseconds
-    Start-Sleep -Milliseconds ($ms + 500)
-  } else {
-    Start-Sleep -Seconds 4
-  }
-  $player.Close()
-  Remove-Item $audioUrl -Force -ErrorAction SilentlyContinue
-  return $true
+  return $false
 }
 
 function Invoke-SapiSpeak {
@@ -76,8 +76,9 @@ if ($Engine -eq 'edge') {
     Write-Line 'SPOKEN_EDGE'
     exit 0
   }
-  Write-Line 'SPOKEN_FAIL'
-  exit 2
+  Invoke-SapiSpeak $Text
+  Write-Line 'SPOKEN_SAPI_FALLBACK'
+  exit 0
 }
 
 Invoke-SapiSpeak $Text
