@@ -13,19 +13,22 @@ function Write-Line([string]$line) {
 
 function Invoke-EdgeSpeak {
   param([string]$text)
-  $voices = @($Voice, 'zh-CN-XiaoxiaoNeural', 'zh-CN-XiaoxuanNeural') | Select-Object -Unique
-  $ports = @(56580, 57653, 57553)
+  $voices = @($Voice, 'zh-CN-XiaoxuanNeural') | Select-Object -Unique
+  $ports = @(56580, 57653)
+  $deadline = (Get-Date).AddSeconds(22)
   foreach ($v in $voices) {
     foreach ($port in $ports) {
-      for ($attempt = 1; $attempt -le 3; $attempt++) {
+      if ((Get-Date) -gt $deadline) { return $false }
+      for ($attempt = 1; $attempt -le 2; $attempt++) {
+        if ((Get-Date) -gt $deadline) { return $false }
         try {
           $body = @{ text = $text; voice = $v } | ConvertTo-Json -Compress
           $bytes = [System.Text.Encoding]::UTF8.GetBytes($body)
-          $resp = Invoke-RestMethod -Uri ("http://127.0.0.1:$port/dsh-tts-api/speak") -Method Post -ContentType 'application/json; charset=utf-8' -Body $bytes -TimeoutSec 30
+          $resp = Invoke-RestMethod -Uri ("http://127.0.0.1:$port/dsh-tts-api/speak") -Method Post -ContentType 'application/json; charset=utf-8' -Body $bytes -TimeoutSec 8
           if ($resp -and $resp.url) {
             $candidate = "http://127.0.0.1:$port" + [string]$resp.url
             $tmp = Join-Path $env:TEMP ("dsh_pet_voice_" + [guid]::NewGuid().ToString('N') + ".mp3")
-            Invoke-WebRequest -Uri $candidate -OutFile $tmp -TimeoutSec 40 | Out-Null
+            Invoke-WebRequest -Uri $candidate -OutFile $tmp -TimeoutSec 15 | Out-Null
             if ((Get-Item $tmp).Length -gt 2000) {
               Add-Type -AssemblyName PresentationCore
               $player = New-Object System.Windows.Media.MediaPlayer
