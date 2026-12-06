@@ -1,3 +1,7 @@
+## 1.7.1 (2026-12-06)
+
+- 桌宠语音改用大肥鱼实际使用的 `zh-CN-XiaoxuanNeural`（此前误用 Xiaoyi）；边缘合成失败会重试两次再回退，日志记录 `SPOKEN_EDGE`/`SPOKEN_SAPI`，不再悄悄变系统音。
+
 ## 1.7.0 (2026-12-06)
 
 - 桌宠说话改用「大肥鱼」的 Edge TTS 声音（zh-CN-XiaoyiNeural），失败回退 SAPI；`lib/speak.ps1` 重写，播放用 WPF MediaPlayer。
