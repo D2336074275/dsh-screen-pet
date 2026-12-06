@@ -1,6 +1,6 @@
 {
   "name": "dsh-screen-pet",
-  "version": "1.7.7",
+  "version": "1.7.8",
   "description": "Eyes and fingers on the Windows desktop: screen_snapshot for peeking, desktop_touch for playful click/type automation, pet_roam for wandering, pet_context so the pet notices what you're doing.",
   "type": "module",
   "main": "./lib/index.js",
