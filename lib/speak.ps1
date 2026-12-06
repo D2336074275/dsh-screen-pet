@@ -2,6 +2,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Text,
   [ValidateSet('edge', 'sapi')][string]$Engine = 'edge',
   [string]$Voice = 'zh-CN-XiaoyiNeural',
+  [string]$Port = '',
   [double]$Volume = 0.9,
   [string]$OutFile = ''
 )
@@ -14,7 +15,10 @@ function Write-Line([string]$line) {
 function Invoke-EdgeSpeak {
   param([string]$text)
   $voices = @($Voice, 'zh-CN-XiaoxuanNeural') | Select-Object -Unique
-  $ports = @(56580, 57653)
+  $ports = @()
+  if ($Port -match '^\d+$') { $ports += [int]$Port }
+  $ports += 56580, 57653
+  $ports = $ports | Select-Object -Unique
   $deadline = (Get-Date).AddSeconds(22)
   foreach ($v in $voices) {
     foreach ($port in $ports) {
