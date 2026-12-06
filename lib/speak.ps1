@@ -76,6 +76,8 @@ if ($Engine -eq 'edge') {
     Write-Line 'SPOKEN_EDGE'
     exit 0
   }
+  Write-Line 'SPOKEN_FAIL'
+  exit 2
 }
 
 Invoke-SapiSpeak $Text
