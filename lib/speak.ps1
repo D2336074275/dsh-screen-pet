@@ -14,7 +14,8 @@ function Write-Line([string]$line) {
 
 function Invoke-EdgeSpeak {
   param([string]$text)
-  $voices = @($Voice, 'zh-CN-XiaoxuanNeural') | Select-Object -Unique
+  # Voice chain: dedicated lively voice -> my voice -> plugin default pipeline (whatever the TTS plugin is configured with, e.g. edge/rvc/cloud).
+  $voices = @($Voice, 'zh-CN-XiaoxuanNeural', '') | Select-Object -Unique
   $ports = @()
   if ($Port -match '^\d+$') { $ports += [int]$Port }
   $ports += 56580, 57653
@@ -26,7 +27,12 @@ function Invoke-EdgeSpeak {
       for ($attempt = 1; $attempt -le 2; $attempt++) {
         if ((Get-Date) -gt $deadline) { return $false }
         try {
-          $body = @{ text = $text; voice = $v } | ConvertTo-Json -Compress
+          if ($v) {
+            $body = @{ text = $text; voice = $v } | ConvertTo-Json -Compress
+          } else {
+            # Empty voice: let the TTS plugin apply its own configured pipeline (my language system).
+            $body = @{ text = $text } | ConvertTo-Json -Compress
+          }
           $bytes = [System.Text.Encoding]::UTF8.GetBytes($body)
           $resp = Invoke-RestMethod -Uri ("http://127.0.0.1:$port/dsh-tts-api/speak") -Method Post -ContentType 'application/json; charset=utf-8' -Body $bytes -TimeoutSec 8
           if ($resp -and $resp.url) {
@@ -51,7 +57,7 @@ function Invoke-EdgeSpeak {
               }
               $player.Close()
               Remove-Item $tmp -Force -ErrorAction SilentlyContinue
-              Write-Line ("VOICE_USED " + $v)
+              Write-Line ("VOICE_USED " + $(if ($v) { $v } else { 'plugin-default' }))
               return $true
             }
             Remove-Item $tmp -Force -ErrorAction SilentlyContinue

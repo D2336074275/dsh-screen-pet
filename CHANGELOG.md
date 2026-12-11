@@ -1,3 +1,41 @@
+## 1.10.0 (2026-12-11)
+
+- **自定义音色**：设置 → 桌宠伴侣 → 说话出声 下新增「自定义音色」。选一个 ≤2 分钟的音频，自动截取最清晰的 8 秒、峰值归一、转 32kHz 单声道，同时用本地 Vosk 识别台词；确认备注名（参考台词可改）后即可在「说话出声」下拉里选用，和内置孙尚香并列。
+- **语音更干净**：本地 TTS 改为整句单段合成（`text_split_method: cut0`），去掉分段拼接产生的破音/咔哒；同一句合成耗时从 74–100 秒降到约 32 秒。
+- **气泡与语音对齐**：`speakText` 用递增 token，后说的优先；旧的本地渲染结果直接丢弃，不再出现“声音还在念上一条、气泡已经换下一条”。
+- **拖动/甩出/放下都有台词**：拖动速度超过 500px/s 时每 1.2 秒说一句（晃晕台词）；松手快说扔出去台词，松手慢说放下台词；点击台词与气泡同步。
+- **能点后台窗口**：`input.ps1` 的 `controls` 增加 `-All`，枚举所有可见窗口的按钮（带窗口句柄）；新增 `invoke` 动作，用 UI Automation InvokePattern 直接按后台窗口的按钮，不再抢焦点。
+- **主动开软件放宽**：闲置阈值 10 分钟→5 分钟、冷却 30 分钟→15 分钟、每天上限 6→8 次。
+- **自主意识**：记住自己最近做过的动作（说话、唱歌、被戳/被甩、开软件等，默认保留 24 小时），空闲时主动提起；保留时长与条数都可在设置里选，各自支持「不限」。
+- **语音音量滑条**：0–100% 实时生效（播放时生成缩放副本，不改原缓存）。
+- **点击音效**：开启 main.clickSoundEnabled，点宠物有「啾」声。
+- **修复**：显存守卫每 30 秒误杀语音 worker（阈值 900MB→200MB，且仅在长时间无交互后回收）；本地播放失败会记 `play failed (exit N)`。
+- **修复**：抖音等启动器直接 spawn 会静默退出，`launchApp` 改用 explorer ShellExecute 并在 15 秒后校验进程是否存在。
+
+## 1.8.5 (2026-12-07)
+
+- Speech fallback now ends at the TTS plugin default pipeline: after the dedicated voice and my own voice, the last Edge attempt sends no `voice` so the plugin applies its configured provider/voice (edge-tts default, or RVC/cloud if configured).
+
+## 1.7.10
+
+## 1.8.4 (2026-12-07)
+
+- 语音去重：同一句气泡 60 秒内只念一次；dsh-pet 的通用工具气泡「这工具是干嘛的」不再反复念；工作气泡同句 90 秒内不重复。
+- 「小鱼收到」等唤醒应答不受去重限制，连续喊也会每次回应。
+
+
+## 1.8.2 (2026-12-07)
+
+- 桌宠自带的「工作状态/工具气泡」（如「这工具是干嘛的」）不走 `say` 状态，之前只出字不出声；现在语音轮询同时读 `/state` 的 `sections.workStatus`，任务文本变化时也朗读（12 秒节流，避免连播）。
+
+
+## 1.8.1 (2026-12-07)
+
+- 唤醒应答统一改成「小鱼收到」：听到唤醒词（含大飞鱼/大菲鱼/小鱼等变体）先答这句，再执行后面的指令；只说唤醒词不带指令也答「小鱼收到」。
+
+
+- fix: speech listener went deaf after 3s of silence (SpeechRecognitionEngine `RecognizeCompleted` stopped the engine and never restarted); now restarts recognition on completion, logs `DETECTED` on speech start.
+
 ## 1.7.9 (2026-12-07)
 
 - 修“只出字不出声”：桌面 host 每次启动换随机端口，插件还按旧端口 56580 找 `/dsh-pet-7340` 和 `/dsh-tts-api`，重启后全部落空。现在用 `netstat -ano` 按 host 自己的 pid 自动探测当前监听端口（进程内缓存），`speak.ps1` 也支持 `-Port` 传入；重启后气泡和语音继续工作。

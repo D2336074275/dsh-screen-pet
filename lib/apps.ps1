@@ -53,6 +53,17 @@ foreach ($root in $roots) {
   } catch { }
 }
 
+# UWP / Microsoft Store apps: Get-StartApps exposes AppID launchable via shell:AppsFolder.
+try {
+  Get-StartApps | ForEach-Object {
+    $n = [string]$_.Name
+    $id = [string]$_.AppID
+    if (-not $n -or -not $id) { return }
+    if ($n -match '卸载|uninstall') { return }
+    Add-App $n ('uwp:' + $id) 'uwp'
+  }
+} catch { }
+
 $json = $apps | ConvertTo-Json -Depth 3
 if ($OutFile) {
   $dir = Split-Path -Parent $OutFile
