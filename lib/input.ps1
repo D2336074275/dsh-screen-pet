@@ -1,6 +1,6 @@
 param(
   [Parameter(Mandatory = $true)]
-  [ValidateSet('windows', 'pos', 'tap', 'move', 'wheel', 'type', 'key', 'clicktext', 'focus', 'fg', 'hit', 'controls', 'idle', 'mediakey')]
+  [ValidateSet('windows', 'pos', 'tap', 'mouse', 'move', 'wheel', 'type', 'key', 'clicktext', 'focus', 'fg', 'hit', 'controls', 'idle', 'mediakey', 'invoke')]
   [string]$Action,
   [int]$X = 0,
   [int]$Y = 0,
@@ -11,7 +11,9 @@ param(
   [string]$Button = 'left',
   [int]$Clicks = 1,
   [int]$Amount = 3,
-  [switch]$Allow
+  [switch]$Allow,
+  [switch]$All,
+  [int64]$Handle = 0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -307,6 +309,39 @@ try {
       "HIT`t$([W32]::HitInfo($X, $Y))"
     }
     'controls' {
+      if ($All) {
+        $n = 0
+        $wins = [W32]::ListWindows()
+        foreach ($line in $wins) {
+          if ($n -ge 150) { break }
+          $f = $line -split "`t"
+          if ($f.Length -lt 9) { continue }
+          $h = [int64]$f[0]
+          $proc = $f[2]
+          $title = ($f[8..($f.Length - 1)] -join ' ')
+          $t = ($title -replace "[`t`r`n]", ' ').Trim()
+          try {
+            $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
+            if ($null -eq $root) { continue }
+            $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+            $els = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+            for ($i = 0; $i -lt $els.Count -and $n -lt 150; $i++) {
+              try {
+                $e = $els.Item($i)
+                if ($e.Current.IsOffscreen -or -not $e.Current.IsEnabled) { continue }
+                $r = $e.Current.BoundingRectangle
+                if ($r.Width -lt 12 -or $r.Height -lt 10) { continue }
+                $name = ($e.Current.Name -replace "[`t`r`n]", ' ').Trim()
+                if (-not $name) { continue }
+                "CTRL2`t$h`t$([int]$r.X)`t$([int]$r.Y)`t$([int]$r.Width)`t$([int]$r.Height)`tTrue`t$proc`t$t`t$name"
+                $n++
+              } catch { }
+            }
+          } catch { }
+        }
+        if ($n -eq 0) { 'NO_CONTROLS' }
+        break
+      }
       $fg = [W32]::GetForegroundWindow()
       $root = [System.Windows.Automation.AutomationElement]::FromHandle($fg)
       $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
@@ -341,6 +376,21 @@ try {
       if ($Button -eq 'right') { $btn = 2 } elseif ($Button -eq 'middle') { $btn = 3 }
       [W32]::ClickAt($X, $Y, $btn, $Clicks)
       "TAPPED`t$X`t$Y`t$Button`t$Clicks"
+    }
+    'mouse' {
+      $btn = 1
+      if ($Button -eq 'right') { $btn = 2 } elseif ($Button -eq 'middle') { $btn = 3 }
+      $p0 = New-Object W32+POINT
+      [void][W32]::GetCursorPos([ref]$p0)
+      $dx = $X - $p0.X; $dy = $Y - $p0.Y
+      $dist = [Math]::Sqrt($dx * $dx + $dy * $dy)
+      $steps = [Math]::Max(6, [Math]::Min(50, [int]($dist / 60)))
+      for ($i = 1; $i -le $steps; $i++) {
+        [void][W32]::MoveTo([int]($p0.X + $dx * $i / $steps), [int]($p0.Y + $dy * $i / $steps))
+        Start-Sleep -Milliseconds 10
+      }
+      [W32]::ClickAt($X, $Y, $btn, $Clicks)
+      "MOUSED`t$X`t$Y"
     }
     'wheel' {
       if ($Amount -eq 0) { $Amount = 3 }
@@ -421,6 +471,42 @@ try {
         [W32]::ClickAt([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2), 1, 1)
       }
       if ($invoked) { "CLICKED_TEXT`t$Text`tinvoke" } else { "CLICKED_TEXT`t$Text`tpoint" }
+    }
+    'invoke' {
+      if ($Handle -eq 0 -or -not $Text) { throw 'handle-and-text-required' }
+      $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Handle)
+      if ($null -eq $root) { throw 'window-gone' }
+      $nameCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $Text)
+      $matches = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $nameCond)
+      $target = $null
+      for ($i = 0; $i -lt $matches.Count; $i++) {
+        try {
+          $m = $matches.Item($i)
+          if (-not $m.Current.IsEnabled) { continue }
+          $target = $m
+          break
+        } catch { }
+      }
+      if ($null -eq $target) {
+        $btnCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+        $buttons = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $btnCond)
+        for ($i = 0; $i -lt $buttons.Count; $i++) {
+          try {
+            $b = $buttons.Item($i)
+            if ($b.Current.IsEnabled -and $b.Current.Name -and $b.Current.Name.Contains($Text)) { $target = $b; break }
+          } catch { }
+        }
+      }
+      if ($null -eq $target) { throw "text-not-found: $Text" }
+      try {
+        $pattern = $target.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+        $pattern.Invoke()
+        "INVOKED`t$Text`tinvoke"
+      } catch {
+        $r = $target.Current.BoundingRectangle
+        [W32]::ClickAt([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2), 1, 1)
+        "INVOKED`t$Text`tpoint"
+      }
     }
     default { throw "unknown-action: $Action" }
   }
