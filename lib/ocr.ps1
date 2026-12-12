@@ -1,6 +1,7 @@
 param(
   [Parameter(Mandatory = $true)][int]$Hwnd,
-  [int]$MaxChars = 200
+  [int]$MaxChars = 200,
+  [switch]$Words
 )
 
 $ErrorActionPreference = 'Stop'
@@ -76,7 +77,16 @@ public static class OcrW32
   if ($null -eq $engine) { Remove-Item $tmp -Force -ErrorAction SilentlyContinue; Emit-Text ''; exit 0 }
   $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
   Remove-Item $tmp -Force -ErrorAction SilentlyContinue
-  Emit-Text ([string]$result.Text)
+  if ($Words) {
+    foreach ($line in $result.Lines) {
+      foreach ($word in $line.Words) {
+        $b = $word.BoundingRect
+        Write-Output ("OCR_WORD`t" + [int]$b.X + "`t" + [int]$b.Y + "`t" + [int]$b.Width + "`t" + [int]$b.Height + "`t" + $word.Text)
+      }
+    }
+  } else {
+    Emit-Text ([string]$result.Text)
+  }
 } catch {
   Emit-Text ''
   exit 0

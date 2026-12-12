@@ -161,13 +161,13 @@ def fw_model_dir():
 
 
 def build_grammar():
-    return ["大肥鱼", "大肥鱼儿", "大飞鱼", "大菲鱼", "小鱼", "小鱼儿", "大黄鱼", "大肥腴"]
+    return ["大肥鱼", "大肥鱼儿", "大飞鱼", "大菲鱼", "大黄鱼", "大肥腴", "大肥余", "大飞于", "大费鱼", "肥鱼", "小鱼", "小鱼儿", "小余", "小玉", "小雨", "小宇"]
 
 
 # Vosk with a tiny grammar always maps nearby speech to *some* phrase, so the
 # bare wake detection fires on game/music audio. Every candidate is confirmed
 # with whisper before the pet reacts; the pet's own "小鱼收到" is rejected too.
-WAKE_WORDS = re.compile(r"(大肥鱼|大飞鱼|大菲鱼|大黄鱼|大肥腴|小鱼|小余|小玉|小雨|小宇)")
+WAKE_WORDS = re.compile(r"(大肥鱼|大飞鱼|大菲鱼|大黄鱼|大肥腴|大肥余|大飞于|大费鱼|肥鱼|小鱼|小余|小玉|小雨|小宇)")
 SELF_ACK = re.compile(r"^(小鱼收到|收到|没听清|没听清再说一遍)")
 
 
@@ -488,7 +488,7 @@ def run_mic(vosk_path, fw_path):
                 if wake_text and wake_text != "[unk]":
                     accepted = True
                     if whisper and not capturing:
-                        window = b"".join(list(recent)[-max(1, int(1.8 * FRAME_RATE / BLOCK)):])
+                        window = b"".join(list(recent)[-max(1, int(2.4 * FRAME_RATE / BLOCK)):])
                         spoken = whisper.transcribe([window]) if window else ""
                         accepted = bool(WAKE_WORDS.search(spoken or "")) and not SELF_ACK.search((spoken or "").strip())
                         log("WAKE_CHECK\t%s\t%s\t%s" % (wake_text, spoken or "-", "ok" if accepted else "drop"))
