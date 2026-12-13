@@ -1,6 +1,6 @@
 {
   "name": "dsh-screen-pet",
-  "version": "1.10.9",
+  "version": "1.10.10",
   "description": "Windows 桌面上的眼睛和手指：screen_snapshot 偷看屏幕、desktop_touch 点击/打字（调皮模式）、pet_roam 自主漫游、pet_context 感知你在做什么；支持本地克隆音色、说话时让麦克风、闲时自动开软件。",
   "type": "module",
   "main": "./lib/index.js",
