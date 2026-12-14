@@ -1,7 +1,9 @@
+## 1.10.17 (2026-12-15)
+
+- 发布包真正瘦身：`files` 改为显式列 `lib/*.js`、`lib/*.ps1`、`lib/*.py` 等，`lib/index.js.bak-*` 旧备份和 `__pycache__` 不再打进 tarball（1.10.16 的 `.npmignore` 在 `files` 白名单下无效）。
 ## 1.10.16 (2026-12-15)
 
 - DSH 0.3.x 下 `/dsh-screen-pet/*` 路由默认要求登录，本地脚本/自动化调用返回 401：主路由注册改为 `auth: anonymous`，并在 configRoute 里自己把关——只放行本机回环地址请求或带登录 cookie 的浏览器请求，其余 403。
-- 发布包排除 `.bak*` 备份与 `__pycache__`/`*.pyc`（新增 `.npmignore`），tarball 由约 1.2MB 降到 ~250KB。
 - 实测：`POST /dsh-screen-pet/music` 返回 `{"ok":true,"app":"酷狗音乐","playing":true}`，audio_peak 由 0 升到 0.35+ 且持续。
 ## 1.10.15 (2026-12-15)
 
