@@ -1,3 +1,6 @@
+## 1.10.21 (2026-12-15)
+
+- 修复工作状态气泡没语音：给 dsh-pet 桌面 helper 的 events.js 打了补丁（`__reportWorkBubble`，启动时自动幂等补，备份 events.js.bak-bubblevoice），把实际显示的工作气泡文本（含 configured workStatusTexts 文案和「这工具是干嘛的」）上报给新接口 `POST /dsh-screen-pet/bubble`，由孙尚香语音念出来；去掉语音轮询里对「这工具是干嘛的」的屏蔽、把重复发言保护从 60s/90s 缩短到 0.8s/5s；预渲染队列加入 main-config.jsonc 的 16 句 workStatusTexts。
 ## 1.10.20 (2026-12-15)
 
 - 唱歌支持本地克隆音色：`/touch singmode voice` 且说话出声为本地克隆时（孙尚香 `local:ssx` 或自定义语音包），用同一个 GPT-SoVITS 引擎逐字合成再按音符变调拼成旋律（保留音色；首次约 1-2 分钟，之后走缓存），失败自动回退哼唱。
