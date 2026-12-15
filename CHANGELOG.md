@@ -1,3 +1,8 @@
+## 1.10.18 (2026-12-15)
+
+- 共享屏幕 / 远程控制保护（设置页新开关，默认开，/touch guard on|off 可切）：检测到 RDP、共享提示条（浏览器/Zoom/Teams 等）、Graphics Capture 捕获会话、ToDesk/向日葵/AweSun/GameViewer/AskLink/RCClient 等远控时，桌宠立即静音并打断正在播放的语音，同时屏蔽所有鼠标/键盘点击与漫游/自动关怀操作。
+- 语音包管理：自定义语音包可删除；每个语音包的台词可预览、直接修改，点「保存台词」后才生效（台词变更会自动按新参考文本重建缓存并预热）。
+
 ## 1.10.17 (2026-12-15)
 
 - 发布包真正瘦身：`files` 改为显式列 `lib/*.js`、`lib/*.ps1`、`lib/*.py` 等，`lib/index.js.bak-*` 旧备份和 `__pycache__` 不再打进 tarball（1.10.16 的 `.npmignore` 在 `files` 白名单下无效）。
