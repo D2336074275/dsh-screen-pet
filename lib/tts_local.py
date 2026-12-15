@@ -78,6 +78,7 @@ def main():
     import torch
 
     from GPT_SoVITS.TTS_infer_pack.TTS import TTS, TTS_Config
+    from TTS_infer_pack import TextPreprocessor as text_preprocessor_module
 
     t0 = time.time()
     tcfg = TTS_Config(str(cfg["config"]))
@@ -124,15 +125,68 @@ def main():
                 "text_split_method": str(req.get("split") or cfg.get("split") or "cut5"),
                 "speed_factor": float(req.get("speed") or cfg["speed"]),
                 "parallel_infer": bool(req.get("parallel", cfg.get("parallel", False))),
+                "batch_size": max(1, int(req.get("batch") or 1)),
                 "seed": int(req.get("seed") or -1),
                 "top_k": int(req.get("topk") or cfg["topk"]),
                 "temperature": float(req.get("temp") or cfg["temp"]),
             }
             parts = []
+            segments = []
+            captured = {}
+            want_segments = bool(req.get("segments"))
+            original_merge = text_preprocessor_module.merge_short_text_in_array
+            original_post = tts.audio_postprocess
+            if want_segments:
+                # Keep one chunk per punctuation-separated piece so callers can
+                # align synthesized syllables with melody notes. Normal speech
+                # requests never enable this.
+                text_preprocessor_module.merge_short_text_in_array = lambda texts, threshold=5: texts
+
+                def capturing_post(
+                    audio,
+                    sr_,
+                    batch_index_list=None,
+                    speed_factor=1.0,
+                    split_bucket=True,
+                    fragment_interval=0.3,
+                    super_sampling=False,
+                ):
+                    try:
+                        if split_bucket and batch_index_list:
+                            total = sum(len(x) for x in batch_index_list)
+                            ordered = [None] * total
+                            for bi, idxs in enumerate(batch_index_list):
+                                for bj, idx in enumerate(idxs):
+                                    ordered[idx] = audio[bi][bj]
+                            frags = ordered
+                        else:
+                            frags = [t for batch in audio for t in batch]
+                        captured["sr"] = int(sr_)
+                        captured["frags"] = [f.detach().float().cpu().numpy() for f in frags]
+                    except Exception as exc:  # keep normal output even if capture fails
+                        sys.stderr.write("segment capture failed: %r\n" % (exc,))
+                    return original_post(
+                        audio,
+                        sr_,
+                        batch_index_list,
+                        speed_factor,
+                        split_bucket,
+                        fragment_interval,
+                        super_sampling,
+                    )
+
+                tts.audio_postprocess = capturing_post
             sr = 32000
-            for chunk_sr, audio in tts.run(run):
-                sr = chunk_sr
-                parts.append(np.asarray(audio, dtype=np.int16))
+            try:
+                for chunk_sr, audio in tts.run(run):
+                    sr = chunk_sr
+                    chunk = np.asarray(audio, dtype=np.int16)
+                    parts.append(chunk)
+                    segments.append(round(len(chunk) / float(chunk_sr), 3))
+            finally:
+                if want_segments:
+                    text_preprocessor_module.merge_short_text_in_array = original_merge
+                    tts.audio_postprocess = original_post
             if not parts:
                 raise RuntimeError("no audio generated")
             data = np.concatenate(parts)
@@ -151,6 +205,25 @@ def main():
             data = np.round(x * 32767.0).astype(np.int16)
             os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
             sf.write(out, data, sr)
+            segment_files = []
+            segment_durs = []
+            if want_segments and captured.get("frags"):
+                frags = captured["frags"]
+                seg_sr = captured.get("sr") or sr
+                gpeak = max((float(np.max(np.abs(frag))) for frag in frags if frag.size), default=0.0)
+                gain = (0.62 / gpeak) if gpeak > 0.62 else 1.0
+                stem = os.path.splitext(out)[0]
+                for i, frag in enumerate(frags):
+                    clip = np.clip(frag * gain, -1.0, 1.0).astype(np.float32)
+                    fade = min(int(0.008 * seg_sr), clip.size // 2)
+                    if fade > 0:
+                        ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+                        clip[:fade] *= ramp
+                        clip[-fade:] *= ramp[::-1]
+                    path = "%s_seg%02d.wav" % (stem, i)
+                    sf.write(path, np.round(clip * 32767.0).astype(np.int16), seg_sr)
+                    segment_files.append(path)
+                    segment_durs.append(round(len(frag) / float(seg_sr), 3))
             emit(
                 {
                     "id": rid,
@@ -158,6 +231,8 @@ def main():
                     "out": out,
                     "dur": round(len(data) / float(sr), 3),
                     "ms": int((time.time() - started) * 1000),
+                    "segments": segment_durs if want_segments else None,
+                    "segmentFiles": segment_files if want_segments else None,
                 }
             )
         except Exception as exc:

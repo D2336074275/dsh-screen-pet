@@ -10,6 +10,7 @@ import math
 import os
 import struct
 import sys
+import time
 import wave
 
 SR = 44100
@@ -138,6 +139,215 @@ def render_voice_song(song_id, voice=VOICE_DEFAULT):
     return (np.clip(out, -1.0, 1.0) * 32767).astype(np.int16).tobytes()
 
 
+def _local_voice_ref(voice):
+    """Return (ref, prompt) for a local:* clone voice, or (None, None) for built-in ssx."""
+    vid = voice[6:] if voice.startswith("local:") else voice
+    if vid in ("", "ssx"):
+        return None, None
+    path = os.path.join(os.path.expanduser("~"), ".dsh", "dsh-screen-pet", "voices.json")
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, list):
+            for item in data:
+                if str(item.get("id")) == vid:
+                    return item.get("ref") or None, item.get("prompt") or ""
+    except Exception:
+        pass
+    return None, None
+
+
+def _local_syllable_clips(syllables, voice, base):
+    """Synthesize one clip per unique syllable with the local GPT-SoVITS worker."""
+    import queue
+    import subprocess
+    import threading
+
+    worker = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tts_local.py")
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "utf-8"
+    proc = subprocess.Popen(
+        [sys.executable, "-u", worker],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+    )
+    q = queue.Queue()
+
+    def pump_out():
+        for raw in iter(proc.stdout.readline, b""):
+            line = raw.decode("utf-8", "replace").strip()
+            if line.startswith("{"):
+                try:
+                    q.put(json.loads(line))
+                except Exception:
+                    pass
+
+    def pump_err():
+        for _ in iter(proc.stderr.readline, b""):
+            pass
+
+    threading.Thread(target=pump_out, daemon=True).start()
+    threading.Thread(target=pump_err, daemon=True).start()
+
+    def wait_for(pred, timeout):
+        deadline = time.time() + timeout
+        while True:
+            left = deadline - time.time()
+            if left <= 0:
+                return None
+            try:
+                item = q.get(timeout=left)
+            except queue.Empty:
+                return None
+            if pred(item):
+                return item
+
+    try:
+        ready = wait_for(lambda item: item.get("ready") is True, 150)
+        if not ready:
+            raise RuntimeError("local tts worker did not become ready")
+        ref, prompt = _local_voice_ref(voice)
+        request = {
+            "id": "sing",
+            "text": "，".join(syllables),
+            "split": "cut5",
+            "segments": True,
+            "parallel": True,
+            "batch": len(syllables),
+            "out": base + ".concat.wav",
+            "speed": 1.0,
+            "temp": 0.7,
+        }
+        if ref:
+            request["ref"] = ref
+            request["prompt"] = prompt or ""
+        proc.stdin.write((json.dumps(request, ensure_ascii=False) + "\n").encode("utf-8"))
+        proc.stdin.flush()
+        reply = wait_for(lambda item: item.get("id") == "sing", 260)
+        if not reply:
+            raise RuntimeError("local tts worker timed out")
+        if not reply.get("ok"):
+            raise RuntimeError(str(reply.get("err") or "local tts failed"))
+        files = reply.get("segmentFiles") or []
+        if len(files) < len(syllables):
+            raise RuntimeError("local tts returned %d clips for %d syllables" % (len(files), len(syllables)))
+        return files
+    finally:
+        try:
+            proc.stdin.close()
+        except Exception:
+            pass
+        try:
+            proc.wait(timeout=5)
+        except Exception:
+            proc.kill()
+
+
+def _median_f0(a, sr=SR):
+    import librosa
+    import numpy as np
+
+    try:
+        f0, voiced, _ = librosa.pyin(
+            a, fmin=70, fmax=700, sr=sr, frame_length=2048, hop_length=256
+        )
+        valid = f0[voiced & np.isfinite(f0)] if voiced is not None else []
+        if len(valid):
+            return float(np.median(valid))
+    except Exception:
+        pass
+    try:
+        alt = librosa.yin(a, fmin=70, fmax=700, sr=sr, frame_length=2048, hop_length=256)
+        alt = alt[np.isfinite(alt)]
+        if len(alt):
+            return float(np.median(alt))
+    except Exception:
+        pass
+    return 250.0
+
+
+def render_local_song(song_id, voice):
+    """Sing the melody with a local GPT-SoVITS clone voice (e.g. 孙尚香 local:ssx)."""
+    import librosa
+    import numpy as np
+    import soundfile as sf
+    import time
+
+    song = SONGS[song_id]
+    syllables = song["syllables"]
+    unique = list(dict.fromkeys(syllables))
+    tmp_dir = os.path.join(os.path.expanduser("~"), ".dsh", "dsh-screen-pet", "sing", "_parts")
+    os.makedirs(tmp_dir, exist_ok=True)
+    vtag = "".join(ch for ch in voice if ch.isalnum())[:16] or "local"
+    base = os.path.join(tmp_dir, "%s-%s-%d" % (song_id, vtag, int(time.time() * 1000)))
+    files = _local_syllable_clips(unique, voice, base)
+    clips = []
+    try:
+        for path in files[: len(unique)]:
+            y, sr = sf.read(path, dtype="float32")
+            if y.ndim > 1:
+                y = y.mean(axis=1)
+            if sr != SR:
+                y = librosa.resample(y, orig_sr=sr, target_sr=SR)
+            y = _trim_silence(y, threshold=0.008)
+            if y.size == 0:
+                y = np.zeros(int(0.12 * SR), dtype=np.float32)
+            clips.append({"y": y, "hz": _median_f0(y)})
+    finally:
+        for path in files:
+            try:
+                os.remove(path)
+            except Exception:
+                pass
+        for suffix in (".concat.wav",):
+            try:
+                os.remove(base + suffix)
+            except Exception:
+                pass
+
+    beat = 60.0 / song["tempo"]
+    total = sum(beats for _, beats in song["notes"]) * beat + 0.8
+    out = np.zeros(int(total * SR), dtype=np.float32)
+    position = 0.0
+    shifted_cache = {}
+    for (midi, beats), syllable in zip(song["notes"], syllables):
+        note_dur = beats * beat
+        slot = int(note_dur * SR)
+        idx = unique.index(syllable)
+        src = clips[idx]
+        target_hz = midi_to_hz(midi)
+        n_steps = 12.0 * math.log2(target_hz / max(50.0, src["hz"]))
+        n_steps = max(-24.0, min(24.0, n_steps))
+        key = (idx, round(n_steps, 2))
+        seg = shifted_cache.get(key)
+        if seg is None:
+            if abs(n_steps) > 0.05:
+                seg = librosa.effects.pitch_shift(src["y"], sr=SR, n_steps=n_steps)
+            else:
+                seg = src["y"].copy()
+            shifted_cache[key] = seg
+        else:
+            seg = seg.copy()
+        if len(seg) > slot:
+            seg = seg[:slot]
+        fade_in = min(len(seg), int(0.008 * SR))
+        if fade_in > 0:
+            seg[:fade_in] *= np.linspace(0.0, 1.0, fade_in, dtype=np.float32)
+        fade = min(len(seg), int(0.03 * SR))
+        if fade > 0:
+            seg[-fade:] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)
+        start = int(position * SR)
+        end = min(len(out), start + len(seg))
+        if end > start:
+            out[start:end] += seg[: end - start]
+        position += note_dur
+    peak = max(1e-6, float(np.abs(out).max()))
+    out = out * (0.85 / peak)
+    return (np.clip(out, -1.0, 1.0) * 32767).astype(np.int16).tobytes()
+
+
 def adsr(n, sr, attack=0.03, release=0.12):
     out = [1.0] * n
     a = max(1, int(attack * sr))
@@ -213,7 +423,10 @@ def main():
     )
     os.makedirs(os.path.dirname(out), exist_ok=True)
     if args.mode == "voice":
-        frames = render_voice_song(args.song, args.voice)
+        if args.voice.startswith("local:"):
+            frames = render_local_song(args.song, args.voice)
+        else:
+            frames = render_voice_song(args.song, args.voice)
     else:
         frames = render_song(args.song)
     with wave.open(out, "wb") as wf:
