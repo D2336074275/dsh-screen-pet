@@ -159,13 +159,18 @@ def render_song(song_id):
         n = int(dur * SR)
         hz = midi_to_hz(midi)
         env = adsr(n, SR)
+        phase = 0.0
+        two_pi = 2.0 * math.pi
         for i in range(n):
             t = i / SR
             # glide from the previous note (portamento) plus slow vibrato
             bend = 1.0 + 0.018 * math.exp(-t * 18.0) * (prev_hz / hz - 1.0)
-            vib = 1.0 + 0.006 * math.sin(2 * math.pi * 5.2 * t)
+            vib = 1.0 + 0.006 * math.sin(two_pi * 5.2 * t)
             f = hz * bend * vib
-            phase = 2 * math.pi * f * t
+            # Integrate instantaneous frequency. The old phase = 2*pi*f*t made
+            # the vibrato deviation grow with t (long notes wobbled by ~20%);
+            # integrating keeps it a steady +-0.6%.
+            phase += two_pi * f / SR
             # harmonic stack: vowel-ish, brighter on the first formant
             value = (
                 math.sin(phase) * 0.62
