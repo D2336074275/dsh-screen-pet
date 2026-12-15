@@ -1,3 +1,6 @@
+## 1.10.22 (2026-12-15)
+
+- 唱歌「人声」模式修复：说话用本地克隆（如孙尚香 local:ssx）时，singMode=voice 之前会走本地克隆逐字变调唱（用户觉得难听），现在改为用 Edge 真人声 zh-CN-XiaoyiNeural 逐字配旋律唱（`singOnce` 里只对 local 音色替换演唱音色，说话音色保持 local:ssx）。
 ## 1.10.21 (2026-12-15)
 
 - 修复工作状态气泡没语音：给 dsh-pet 桌面 helper 的 events.js 打了补丁（`__reportWorkBubble`，启动时自动幂等补，备份 events.js.bak-bubblevoice），把实际显示的工作气泡文本（含 configured workStatusTexts 文案和「这工具是干嘛的」）上报给新接口 `POST /dsh-screen-pet/bubble`，由孙尚香语音念出来；去掉语音轮询里对「这工具是干嘛的」的屏蔽、把重复发言保护从 60s/90s 缩短到 0.8s/5s；预渲染队列加入 main-config.jsonc 的 16 句 workStatusTexts。
