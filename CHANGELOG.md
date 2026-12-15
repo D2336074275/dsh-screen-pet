@@ -1,3 +1,6 @@
+## 1.10.23 (2026-12-15)
+
+- 唱歌不再逐字拼接：`sing.py render_voice_song()` 改为一次 Edge 整句合成（逗号分隔逐字取 WordBoundary 时间），pyworld 分析 f0/谱包络/非周期成分，按音符网格时间映射并只替换 f0 为音符音高后整句合成；保留本地克隆路径 `render_local_song` 未动。已清掉旧逐字缓存 `*-voice-*.wav`，实测 tigers 新渲染 5 秒出 11.17s 音频，`pet_singing sing tigers mode=voice` 已播放。
 ## 1.10.22 (2026-12-15)
 
 - 唱歌「人声」模式修复：说话用本地克隆（如孙尚香 local:ssx）时，singMode=voice 之前会走本地克隆逐字变调唱（用户觉得难听），现在改为用 Edge 真人声 zh-CN-XiaoyiNeural 逐字配旋律唱（`singOnce` 里只对 local 音色替换演唱音色，说话音色保持 local:ssx）。

@@ -79,63 +79,107 @@ def _trim_silence(a, threshold=0.012):
     return a[start:end]
 
 
-def _synth_syllable(text, pitch_hz, voice):
-    """One lyric syllable, pitched by an offset in Hz (edge-tts prosody)."""
+def _edge_song_clip(syllables, voice):
+    """One natural Edge utterance for the whole lyric, plus per-syllable timing."""
     import asyncio
 
     import edge_tts
     import miniaudio
     import numpy as np
 
+    text = "，".join(syllables)
+
     async def run():
-        communicate = edge_tts.Communicate(text, voice, pitch=f"{pitch_hz:+.0f}Hz")
+        communicate = edge_tts.Communicate(text, voice, boundary="WordBoundary")
         buf = bytearray()
+        bounds = []
         async for chunk in communicate.stream():
             if chunk["type"] == "audio":
                 buf.extend(chunk["data"])
-        return bytes(buf)
+            elif chunk["type"] == "WordBoundary":
+                offset = float(chunk.get("offset") or 0) / 1e7
+                duration = float(chunk.get("duration") or 0) / 1e7
+                bounds.append((offset, offset + duration))
+        return bytes(buf), bounds
 
-    data = asyncio.run(run())
+    data, bounds = asyncio.run(run())
     decoded = miniaudio.decode(
         data,
         output_format=miniaudio.SampleFormat.SIGNED16,
         nchannels=1,
         sample_rate=SR,
     )
-    samples = np.frombuffer(bytes(decoded.samples), dtype=np.int16).astype(np.float32) / 32768.0
-    return _trim_silence(samples)
+    samples = np.frombuffer(bytes(decoded.samples), dtype=np.int16).astype(np.float64) / 32768.0
+    return samples, bounds
 
 
 def render_voice_song(song_id, voice=VOICE_DEFAULT):
-    """Sing the lyrics: one TTS syllable per note, pitched to the melody.
+    """Sing the lyrics as ONE natural TTS utterance, retuned to the melody.
 
-    Syllables are cut to their note slot instead of being time-stretched, so the
-    rhythm stays right and the voice keeps its natural formants.
+    The whole lyric is synthesized in a single Edge request (natural
+    coarticulation, not chopped per syllable). pyworld separates the voice
+    into f0 / spectral envelope / aperiodicity; each syllable span is
+    time-warped onto its note slot and only f0 is replaced by the note pitch,
+    keeping the voice's original formants.
     """
     import numpy as np
+    import pyworld
 
     song = SONGS[song_id]
+    syllables = song["syllables"]
+    notes = song["notes"]
     beat = 60.0 / song["tempo"]
-    total = sum(beats for _, beats in song["notes"]) * beat + 0.8
-    out = np.zeros(int(total * SR), dtype=np.float32)
+    total = sum(beats for _, beats in notes) * beat + 0.45
+
+    samples, bounds = _edge_song_clip(syllables, voice)
+    if not len(samples):
+        return b""
+    duration = len(samples) / float(SR)
+    if len(bounds) != len(syllables):
+        step = duration / max(1, len(syllables))
+        bounds = [(i * step, (i + 1) * step) for i in range(len(syllables))]
+
+    frame_period = 5.0
+    fps = 1000.0 / frame_period
+    y = samples.astype(np.float64)
+    f0, timestamps = pyworld.harvest(y, SR, f0_floor=65.0, f0_ceil=800.0, frame_period=frame_period)
+    sp = pyworld.cheaptrick(y, f0, timestamps, SR)
+    ap = pyworld.d4c(y, f0, timestamps, SR)
+
+    n_frames = int(round(total * fps)) + 1
+    f0_out = np.zeros(n_frames, dtype=np.float64)
+    # pyworld 在 sp=0 的帧会产生 NaN（log(0)），静音帧给一个极小非零谱。
+    sp_out = np.full((n_frames, sp.shape[1]), 1e-16, dtype=np.float64)
+    ap_out = np.ones((n_frames, ap.shape[1]), dtype=np.float64)
+
     position = 0.0
-    for (midi, beats), syllable in zip(song["notes"], song["syllables"]):
+    for (midi, beats), (src_a, src_b) in zip(notes, bounds):
         note_dur = beats * beat
-        slot = int(note_dur * SR)
-        seg = _synth_syllable(syllable, midi_to_hz(midi) - VOICE_BASE_HZ, voice)
-        if len(seg) > slot:
-            seg = seg[:slot]
-        fade = min(len(seg), int(0.03 * SR))
-        if fade > 0:
-            seg = seg.copy()
-            seg[-fade:] *= np.linspace(1.0, 0.0, fade)
-        start = int(position * SR)
-        end = min(len(out), start + len(seg))
-        if end > start:
-            out[start:end] += seg[: end - start]
+        a = int(round(position * fps))
+        b = min(n_frames, int(round((position + note_dur) * fps)))
+        src_a = max(0.0, min(duration, src_a))
+        src_b = max(src_a + 0.02, min(duration, src_b))
+        hz = midi_to_hz(midi)
+        for f in range(a, b):
+            t = f / fps
+            ratio = (t - position) / max(note_dur, 1e-6)
+            st = src_a + ratio * (src_b - src_a)
+            sf = max(0, min(len(f0) - 1, int(round(st * fps))))
+            sp_out[f] = sp[sf]
+            ap_out[f] = ap[sf]
+            if f0[sf] > 0:
+                vib = 1.0 + 0.004 * math.sin(2.0 * math.pi * 5.2 * t)
+                f0_out[f] = hz * vib
         position += note_dur
+
+    out = pyworld.synthesize(f0_out, sp_out, ap_out, SR, frame_period).astype(np.float32)
+    fade = min(len(out) // 4, int(0.04 * SR))
+    if fade > 0:
+        out[:fade] *= np.linspace(0.0, 1.0, fade)
+        out[-fade:] *= np.linspace(1.0, 0.0, fade)
     peak = max(1e-6, float(np.abs(out).max()))
     out = out * (0.85 / peak)
+    out = np.nan_to_num(out, nan=0.0, posinf=0.0, neginf=0.0)
     return (np.clip(out, -1.0, 1.0) * 32767).astype(np.int16).tobytes()
 
 
