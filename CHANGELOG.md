@@ -1,3 +1,7 @@
+## 1.10.25 (2026-12-16)
+
+- 修复“孙尚香语音突然没声”：`refreshLockState()` 原先调 `tasklist` 查 LogonUI（超时 8s），系统 tasklist 卡慢到 70s 时把上一次真实锁屏的 `locked=true` 状态卡住，`speakText/singOnce` 全被当作锁屏跳过；改用 PowerShell `GetProcessesByName("LogonUI")`（实测 1.2s），并对并发刷新加保护。
+- 清理：`startLockWatch()` 返回 stop 函数并挂到 ctx.effect 卸载；本地语音 worker 预热 cleanup 停止 worker，避免热重载残留 python 进程。
 ## 1.10.24 (2026-12-15)
 
 - 唱歌停用开关：`singOnce()` 开头检查 `singEnabled`，关掉后自动唱、语音口令、手动 `pet_singing sing` 都不会再唱（`singEnabled=false` 已按用户要求写入 touch.json）。恢复需明确打开开关（设置或 `/touch sing on`）。
