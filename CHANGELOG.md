@@ -1,3 +1,7 @@
+## 1.10.26 (2026-12-16)
+
+- 提速：`warmLocalVoice()` 在所有常用台词已命中缓存时也会后台预加载本地 TTS worker（`ensureLocalWorker()`），避免重启后第一条新台词才冷启动模型（实测约 36 秒）；失败 30 秒后重试。
+
 ## 1.10.25 (2026-12-16)
 
 - 修复“孙尚香语音突然没声”：`refreshLockState()` 原先调 `tasklist` 查 LogonUI（超时 8s），系统 tasklist 卡慢到 70s 时把上一次真实锁屏的 `locked=true` 状态卡住，`speakText/singOnce` 全被当作锁屏跳过；改用 PowerShell `GetProcessesByName("LogonUI")`（实测 1.2s），并对并发刷新加保护。
