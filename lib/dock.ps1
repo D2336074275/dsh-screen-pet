@@ -120,9 +120,10 @@ function Test-Truthy($v, $default) {
 }
 
 # These strings are kept as codepoints so the script stays ASCII-only for Windows PowerShell 5.1.
-$script:txtDocked = -join ([char[]]@(0x5DF2,0x505C,0x9760,0x20,0x00B7,0x20,0x70B9,0x51FB,0x56FE,0x6807,0x6062,0x590D))
-$script:txtConfigured = -join ([char[]]@(0x4F4D,0x7F6E,0x5DF2,0x8BBE,0x5B9A,0x20,0x00B7,0x20,0x62D6,0x5230,0x8FB9,0x7F18,0x677E,0x624B,0x505C,0x9760))
-$script:txtRestored = -join ([char[]]@(0x5DF2,0x6062,0x590D,0x684C,0x5BA0))
+$script:txtCheck = [string][char]0x2713 + ' '
+$script:txtDocked = $script:txtCheck + -join ([char[]]@(0x5DF2,0x505C,0x9760,0x20,0x00B7,0x20,0x70B9,0x51FB,0x56FE,0x6807,0x6062,0x590D,0x684C,0x5BA0))
+$script:txtConfigured = $script:txtCheck + -join ([char[]]@(0x4F4D,0x7F6E,0x5DF2,0x8BBE,0x5B9A,0x20,0x00B7,0x20,0x62D6,0x5230,0x8FB9,0x7F18,0x677E,0x624B,0x505C,0x9760))
+$script:txtRestored = $script:txtCheck + -join ([char[]]@(0x5DF2,0x6062,0x590D,0x684C,0x5BA0))
 
 $script:hidden = @()
 $script:hiddenFile = Join-Path $script:TouchDir 'dock-hidden.txt'
@@ -188,14 +189,14 @@ $toast.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
 $toast.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
 $toast.ShowInTaskbar = $false
 $toast.TopMost = $true
-$toast.BackColor = [System.Drawing.Color]::FromArgb(28, 32, 46)
+$toast.BackColor = [System.Drawing.Color]::FromArgb(47, 107, 255)
 $toastLabel = New-Object System.Windows.Forms.Label
 $toastLabel.Dock = [System.Windows.Forms.DockStyle]::Fill
 $toastLabel.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
 $toastLabel.ForeColor = [System.Drawing.Color]::White
-$toastLabel.BackColor = [System.Drawing.Color]::FromArgb(28, 32, 46)
+$toastLabel.BackColor = [System.Drawing.Color]::FromArgb(47, 107, 255)
 try {
-  $toastLabel.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', [single]10, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Point)
+  $toastLabel.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', [single]14, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Point)
 } catch {}
 $toast.Controls.Add($toastLabel)
 
@@ -223,12 +224,12 @@ function Show-Toast([string]$text, [int]$durationMs) {
     $g = $toast.CreateGraphics()
     $sz = $g.MeasureString($text, $toastLabel.Font)
     $g.Dispose()
-    $w = [int][Math]::Ceiling($sz.Width) + 28
-    if ($w -lt 120) { $w = 120 }
-    $h = [int][Math]::Ceiling($sz.Height) + 14
+    $w = [int][Math]::Ceiling($sz.Width) + 56
+    if ($w -lt 280) { $w = 280 }
+    $h = [int][Math]::Ceiling($sz.Height) + 26
     $toast.Size = New-Object System.Drawing.Size($w, $h)
   } catch {
-    $toast.Size = New-Object System.Drawing.Size(220, 40)
+    $toast.Size = New-Object System.Drawing.Size(360, 64)
   }
 }
 
@@ -236,7 +237,7 @@ function Trigger-Effect([string]$kind, [string]$text, [int]$durationMs) {
   $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
   $script:effectKind = $kind
   $script:effectStart = $now
-  $script:effectUntil = $now + $durationMs
+  $script:effectUntil = $now + [Math]::Min($durationMs, 1200)
   Show-Toast $text $durationMs
 }
 
@@ -344,17 +345,17 @@ try {
       $script:lastConfigured = $configured
       $script:firstSettings = $false
       if ($active) {
-        Trigger-Effect 'docked' $script:txtDocked 1800
+        Trigger-Effect 'docked' $script:txtDocked 3000
       } elseif ($configured) {
-        Trigger-Effect 'configured' $script:txtConfigured 1800
+        Trigger-Effect 'configured' $script:txtConfigured 3000
       }
     } else {
       if ($active -and -not $script:lastActive) {
-        Trigger-Effect 'docked' $script:txtDocked 1800
+        Trigger-Effect 'docked' $script:txtDocked 3000
       } elseif ($configured -and -not $script:lastConfigured -and -not $active) {
-        Trigger-Effect 'configured' $script:txtConfigured 1800
+        Trigger-Effect 'configured' $script:txtConfigured 3000
       } elseif ((-not $active) -and $script:lastActive) {
-        Trigger-Effect 'restored' $script:txtRestored 1400
+        Trigger-Effect 'restored' $script:txtRestored 2200
       }
       $script:lastActive = $active
       $script:lastConfigured = $configured
@@ -457,7 +458,7 @@ try {
       $elapsed = $nowMs - $script:effectStart
       $dur = [Math]::Max(1, $script:effectUntil - $script:effectStart)
       $phase = [Math]::Min(1.0, $elapsed / [double]$dur)
-      $bounce = [int][Math]::Round([Math]::Abs([Math]::Sin($phase * [Math]::PI * 2.0)) * (1.0 - $phase) * 14.0)
+      $bounce = [int][Math]::Round([Math]::Abs([Math]::Sin($phase * [Math]::PI * 2.0)) * (1.0 - $phase) * 36.0)
     }
     $drawX = $x
     $drawY = $y
@@ -501,17 +502,8 @@ try {
     if ($nowMs -lt $script:toastUntil) {
       $tw = $toast.Width
       $th = $toast.Height
-      $pad = 12
-      $tx = $x
-      $ty = $y
-      if ($useEdge -eq 'bottom') { $tx = $x + [int](($size - $tw) / 2); $ty = $y - $th - $pad }
-      elseif ($useEdge -eq 'top') { $tx = $x + [int](($size - $tw) / 2); $ty = $y + $size + $pad }
-      elseif ($useEdge -eq 'left') { $tx = $x + $size + $pad; $ty = $y + [int](($size - $th) / 2) }
-      else { $tx = $x - $tw - $pad; $ty = $y + [int](($size - $th) / 2) }
-      if ($tx -lt $area.Left + 4) { $tx = $area.Left + 4 }
-      if ($tx + $tw -gt $area.Right - 4) { $tx = $area.Right - $tw - 4 }
-      if ($ty -lt $area.Top + 4) { $ty = $area.Top + 4 }
-      if ($ty + $th -gt $area.Bottom - 4) { $ty = $area.Bottom - $th - 4 }
+      $tx = $area.Left + [int](($area.Width - $tw) / 2)
+      $ty = $area.Top + 56
       if ($toast.Left -ne $tx -or $toast.Top -ne $ty) { $toast.Location = New-Object System.Drawing.Point($tx, $ty) }
       if (-not $script:toastShown) {
         $null = $toast.Handle
