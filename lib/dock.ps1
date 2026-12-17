@@ -292,6 +292,12 @@ $script:lastSize = 0
 $script:shown = $false
 $script:docked = $false
 $script:curOpacity = 0.0
+$script:previewUntil = 0
+$script:uiInit = $false
+$script:lastUiEdge = ''
+$script:lastUiOffset = -1.0
+$script:lastUiSize = -1
+$script:lastUiOpacity = -1.0
 $script:toastShown = $false
 $script:toastStart = 0
 $script:toastUntil = 0
@@ -578,6 +584,22 @@ try {
     if ($offset -lt 0) { $offset = 0 }
     if ($offset -gt 1) { $offset = 1 }
 
+    if (-not $script:uiInit) {
+      $script:uiInit = $true
+      $script:lastUiEdge = $edge
+      $script:lastUiOffset = $offset
+      $script:lastUiSize = $size
+      $script:lastUiOpacity = $opacity
+    } else {
+      if ($edge -ne $script:lastUiEdge -or $offset -ne $script:lastUiOffset -or $size -ne $script:lastUiSize -or $opacity -ne $script:lastUiOpacity) {
+        $script:previewUntil = $nowMs + 4500
+      }
+      $script:lastUiEdge = $edge
+      $script:lastUiOffset = $offset
+      $script:lastUiSize = $size
+      $script:lastUiOpacity = $opacity
+    }
+
     if ($size -ne $script:lastSize) { $script:nextIconCheck = 0 }
     if ($nowMs -ge $script:nextIconCheck) {
       $script:nextIconCheck = $nowMs + 400
@@ -585,6 +607,9 @@ try {
       $sig = ''
       if ($iconFile) { $sig = $iconFile.FullName + '|' + $iconFile.LastWriteTimeUtc.Ticks }
       if ($size -ne $script:lastSize -or $sig -ne $script:iconSig) {
+        if ($script:uiInit -and $size -eq $script:lastSize -and $sig -ne $script:iconSig) {
+          $script:previewUntil = $nowMs + 4500
+        }
         Build-Icon $size
         $script:lastSize = $size
         $script:iconSig = $sig
@@ -705,7 +730,7 @@ try {
       $form.Location = New-Object System.Drawing.Point($x, $y)
     }
     $hover = ($cur[0] -ge $x -and $cur[0] -lt ($x + $size) -and $cur[1] -ge $y -and $cur[1] -lt ($y + $size))
-    $forceShow = $script:dragActive -or (-not $configured) -or $inEffect
+    $forceShow = $script:dragActive -or (-not $configured) -or $inEffect -or ($nowMs -lt $script:previewUntil)
     $want = $opacity
     if ($hover) { $want = 1.0 }
     if ($forceShow) { $want = 1.0 }
