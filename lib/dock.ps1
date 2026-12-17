@@ -317,41 +317,57 @@ function Draw-VortexFrame([double]$phase) {
     $g.Clear([System.Drawing.Color]::FromArgb(255, 0, 255))
     $S = $script:vortexSize
     $c = [single]($S / 2.0)
-    $Rmax = [double]($S / 2.0 - 18)
+    $Rmax = [double]($S / 2.0 - 34)
     $pi2 = [Math]::PI * 2.0
-    $rot = $phase * $pi2 * 1.8
-    $scale = 1.0 - 0.28 * $phase
-    $penW = New-Object System.Drawing.Pen([System.Drawing.Color]::White, [single]4)
+    $rot = $phase * $pi2 * 2.2
+    $scale = 1.0 - 0.78 * $phase
+    if ($script:effectKind -eq 'restored') {
+      $rot = -$phase * $pi2 * 2.2
+      $scale = 0.28 + 0.72 * $phase
+    }
+    $penArm1 = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 24, 38, 110), [single]34)
+    $penArm2 = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 16, 22, 70), [single]28)
+    foreach ($ap in @($penArm1, $penArm2)) {
+      $ap.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
+      $ap.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+      $ap.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+    }
     $penC = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 120, 220, 255), [single]2.5)
-    $brushC = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 150, 230, 255))
+    $brushDot = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 170, 235, 255))
+    $brushCore = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 8, 12, 40))
     try {
-      $steps = 64
-      for ($arm = 0; $arm -lt 3; $arm++) {
-        $pts = New-Object 'System.Drawing.PointF[]' ($steps + 1)
+      $steps = 60
+      $arms = 4
+      for ($arm = 0; $arm -lt $arms; $arm++) {
+        $center = New-Object 'System.Drawing.PointF[]' ($steps + 1)
         for ($i = 0; $i -le $steps; $i++) {
           $s = $i / [double]$steps
-          $r = $Rmax * $scale * (1.0 - $s)
-          $ang = $arm * ($pi2 / 3.0) + $rot + $s * ($pi2 * 2.4)
+          $r = $Rmax * $scale * (1.0 - 0.86 * $s)
+          $ang = $arm * ($pi2 / $arms) + $rot + $s * ($pi2 * 1.55)
           $px = $c + [Math]::Cos($ang) * $r
           $py = $c + [Math]::Sin($ang) * $r
-          $pts[$i] = New-Object System.Drawing.PointF([single]$px, [single]$py)
+          $center[$i] = New-Object System.Drawing.PointF([single]$px, [single]$py)
         }
-        $g.DrawLines($penW, $pts)
+        $armPen = $penArm1
+        if (($arm % 2) -eq 1) { $armPen = $penArm2 }
+        $g.DrawLines($armPen, $center)
+        $g.DrawLines($penC, $center)
       }
-      $dots = 20
+      $dots = 26
       for ($j = 0; $j -lt $dots; $j++) {
-        $t = (($j / [double]$dots) + $phase * 0.9) % 1.0
-        $r = $Rmax * $scale * (1.0 - $t)
-        $ang = $j * ($pi2 / $dots) * 2.0 + $rot * 1.6 + $t * ($pi2 * 2.2)
+        $t = (($j / [double]$dots) + $phase * 1.1) % 1.0
+        $r = $Rmax * $scale * (1.0 - 0.9 * $t)
+        $ang = $j * ($pi2 / $dots) * 1.7 + $rot * 1.4 + $t * ($pi2 * 1.9)
         $px = $c + [Math]::Cos($ang) * $r
         $py = $c + [Math]::Sin($ang) * $r
-        $dr = [single](2.0 + 5.0 * (1.0 - $t))
-        $g.FillEllipse($brushC, [single]($px - $dr), [single]($py - $dr), [single]($dr * 2.0), [single]($dr * 2.0))
+        $dr = [single](1.8 + 4.5 * (1.0 - $t))
+        $g.FillEllipse($brushDot, [single]($px - $dr), [single]($py - $dr), [single]($dr * 2.0), [single]($dr * 2.0))
       }
-      $ringR = [single](8.0 + 26.0 * (1.0 - $phase))
-      $g.DrawEllipse($penC, [single]($c - $ringR), [single]($c - $ringR), [single]($ringR * 2.0), [single]($ringR * 2.0))
+      $coreR = [single]((22.0 + 38.0 * (1.0 - $phase)) * (0.4 + 0.6 * $scale))
+      $g.FillEllipse($brushCore, [single]($c - $coreR), [single]($c - $coreR), [single]($coreR * 2.0), [single]($coreR * 2.0))
+      $g.DrawEllipse($penC, [single]($c - $coreR), [single]($c - $coreR), [single]($coreR * 2.0), [single]($coreR * 2.0))
     } finally {
-      $penW.Dispose(); $penC.Dispose(); $brushC.Dispose()
+      $penArm1.Dispose(); $penArm2.Dispose(); $penC.Dispose(); $brushDot.Dispose(); $brushCore.Dispose()
     }
   } finally {
     $g.Dispose()
@@ -619,7 +635,9 @@ try {
     if ($inEffect) {
       if ($script:vortexForStart -ne $script:effectStart) {
         $script:vortexForStart = $script:effectStart
-        $vc = Get-VortexCenter ([int]($x + $size / 2.0)) ([int]($y + $size / 2.0))
+        # Anchor on the pointer: while docking it is on the pet at release,
+        # while restoring it is on the dock icon at click.
+        $vc = @($cur[0], $cur[1])
         $half = [int]($script:vortexSize / 2)
         $vcx = [int]$vc[0]
         $vcy = [int]$vc[1]
@@ -636,7 +654,7 @@ try {
         $fade = 1.0
         if ($phase -lt 0.12) { $fade = $phase / 0.12 }
         elseif ($phase -gt 0.78) { $fade = [Math]::Max(0.0, (1.0 - $phase) / 0.22) }
-        $vortex.Opacity = [double](0.86 * $fade)
+        $vortex.Opacity = [double](0.72 * $fade)
         $vortex.Invalidate()
       }
     } elseif ($script:vortexShown) {
@@ -666,13 +684,15 @@ try {
     }
 
     $script:docked = $active
-    if ($active -and $nowMs - $script:lastHideAt -gt 500 -and -not ($inEffect -and $script:effectKind -eq 'docked')) {
+    if ($active -and $nowMs - $script:lastHideAt -gt 500 -and -not ($inEffect -and $script:effectKind -eq 'docked' -and $phase -lt 0.62)) {
       Hide-PetWindows
       $script:lastHideAt = $nowMs
       $script:wasActive = $true
     } elseif ((-not $active) -and $script:wasActive) {
-      Restore-PetWindows
-      $script:wasActive = $false
+      if (-not ($inEffect -and $script:effectKind -eq 'restored' -and $phase -lt 0.35)) {
+        Restore-PetWindows
+        $script:wasActive = $false
+      }
     }
     Start-Sleep -Milliseconds $IntervalMs
   }
