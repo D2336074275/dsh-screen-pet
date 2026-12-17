@@ -189,18 +189,23 @@ $toast.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
 $toast.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
 $toast.ShowInTaskbar = $false
 $toast.TopMost = $true
-$toast.BackColor = [System.Drawing.Color]::FromArgb(47, 107, 255)
+$toast.BackColor = [System.Drawing.Color]::White
+$toast.Padding = New-Object System.Windows.Forms.Padding(4)
 $toastLabel = New-Object System.Windows.Forms.Label
 $toastLabel.Dock = [System.Windows.Forms.DockStyle]::Fill
 $toastLabel.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
 $toastLabel.ForeColor = [System.Drawing.Color]::White
-$toastLabel.BackColor = [System.Drawing.Color]::FromArgb(47, 107, 255)
+$toastLabel.BackColor = [System.Drawing.Color]::FromArgb(255, 92, 24)
 try {
-  $toastLabel.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', [single]14, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Point)
+  $toastLabel.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', [single]20, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Point)
 } catch {}
 $toast.Controls.Add($toastLabel)
 
 $script:bmp = $null
+$script:fxBmp = $null
+$script:fxSize = 0
+$script:fxSig = ''
+$script:formSize = 0
 $script:iconSig = ''
 $script:lastSize = 0
 $script:shown = $false
@@ -224,12 +229,12 @@ function Show-Toast([string]$text, [int]$durationMs) {
     $g = $toast.CreateGraphics()
     $sz = $g.MeasureString($text, $toastLabel.Font)
     $g.Dispose()
-    $w = [int][Math]::Ceiling($sz.Width) + 56
-    if ($w -lt 280) { $w = 280 }
-    $h = [int][Math]::Ceiling($sz.Height) + 26
+    $w = [int][Math]::Ceiling($sz.Width) + 88
+    if ($w -lt 480) { $w = 480 }
+    $h = [int][Math]::Ceiling($sz.Height) + 44
     $toast.Size = New-Object System.Drawing.Size($w, $h)
   } catch {
-    $toast.Size = New-Object System.Drawing.Size(360, 64)
+    $toast.Size = New-Object System.Drawing.Size(560, 96)
   }
 }
 
@@ -237,7 +242,7 @@ function Trigger-Effect([string]$kind, [string]$text, [int]$durationMs) {
   $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
   $script:effectKind = $kind
   $script:effectStart = $now
-  $script:effectUntil = $now + [Math]::Min($durationMs, 1200)
+  $script:effectUntil = $now + [Math]::Min($durationMs, 1300)
   Show-Toast $text $durationMs
 }
 
@@ -249,7 +254,7 @@ function Get-IconFile {
   return $null
 }
 
-function Build-Icon([int]$size) {
+function Build-IconBitmap([int]$size) {
   $bmp = New-Object System.Drawing.Bitmap($size, $size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
@@ -293,9 +298,10 @@ function Build-Icon([int]$size) {
     $font.Dispose()
   }
   $g.Dispose()
-  $old = $script:bmp
-  $script:bmp = $bmp
-  if ($old) { try { $old.Dispose() } catch {} }
+  return $bmp
+}
+
+function Set-FormIconBitmap($bmp, [int]$size) {
   $form.BackgroundImage = $bmp
   $form.BackgroundImageLayout = [System.Windows.Forms.ImageLayout]::Stretch
   $path2 = New-Object System.Drawing.Drawing2D.GraphicsPath
@@ -303,6 +309,17 @@ function Build-Icon([int]$size) {
   $region = New-Object System.Drawing.Region($path2)
   $form.Region = $region
   $path2.Dispose()
+}
+
+function Build-Icon([int]$size) {
+  $bmp = Build-IconBitmap $size
+  $old = $script:bmp
+  $script:bmp = $bmp
+  if ($old) { try { $old.Dispose() } catch {} }
+  $script:fxSize = 0
+  $script:fxSig = ''
+  $script:formSize = 0
+  Set-FormIconBitmap $bmp $size
 }
 
 $script:lastHideAt = 0
@@ -345,17 +362,17 @@ try {
       $script:lastConfigured = $configured
       $script:firstSettings = $false
       if ($active) {
-        Trigger-Effect 'docked' $script:txtDocked 3000
+        Trigger-Effect 'docked' $script:txtDocked 3500
       } elseif ($configured) {
-        Trigger-Effect 'configured' $script:txtConfigured 3000
+        Trigger-Effect 'configured' $script:txtConfigured 3500
       }
     } else {
       if ($active -and -not $script:lastActive) {
-        Trigger-Effect 'docked' $script:txtDocked 3000
+        Trigger-Effect 'docked' $script:txtDocked 3500
       } elseif ($configured -and -not $script:lastConfigured -and -not $active) {
-        Trigger-Effect 'configured' $script:txtConfigured 3000
+        Trigger-Effect 'configured' $script:txtConfigured 3500
       } elseif ((-not $active) -and $script:lastActive) {
-        Trigger-Effect 'restored' $script:txtRestored 2200
+        Trigger-Effect 'restored' $script:txtRestored 2600
       }
       $script:lastActive = $active
       $script:lastConfigured = $configured
@@ -454,22 +471,43 @@ try {
 
     $inEffect = $nowMs -lt $script:effectUntil
     $bounce = 0
+    $showSize = $size
     if ($inEffect) {
       $elapsed = $nowMs - $script:effectStart
       $dur = [Math]::Max(1, $script:effectUntil - $script:effectStart)
       $phase = [Math]::Min(1.0, $elapsed / [double]$dur)
       $bounce = [int][Math]::Round([Math]::Abs([Math]::Sin($phase * [Math]::PI * 2.0)) * (1.0 - $phase) * 36.0)
+      $showSize = [int][Math]::Round($size * 1.5)
+    }
+    if ($showSize -ne $script:formSize -or ($inEffect -and $script:fxSig -ne ($script:iconSig + '|' + $showSize))) {
+      if ($inEffect) {
+        if ($script:fxSize -ne $showSize -or $script:fxSig -ne ($script:iconSig + '|' + $showSize)) {
+          $oldFx = $script:fxBmp
+          $script:fxBmp = Build-IconBitmap $showSize
+          if ($oldFx) { try { $oldFx.Dispose() } catch {} }
+          $script:fxSize = $showSize
+          $script:fxSig = $script:iconSig + '|' + $showSize
+        }
+        Set-FormIconBitmap $script:fxBmp $showSize
+      } else {
+        Set-FormIconBitmap $script:bmp $size
+      }
+      $script:formSize = $showSize
     }
     $drawX = $x
     $drawY = $y
-    if ($bounce -gt 0) {
-      if ($useEdge -eq 'bottom') { $drawY = $y - $bounce }
-      elseif ($useEdge -eq 'top') { $drawY = $y + $bounce }
-      elseif ($useEdge -eq 'left') { $drawX = $x + $bounce }
-      else { $drawX = $x - $bounce }
+    if ($showSize -ne $size) {
+      $drawX = $x + [int][Math]::Round(($size - $showSize) / 2.0)
+      $drawY = $y + [int][Math]::Round(($size - $showSize) / 2.0)
     }
-    if ($form.Width -ne $size -or $form.Height -ne $size) {
-      $form.Bounds = New-Object System.Drawing.Rectangle($drawX, $drawY, $size, $size)
+    if ($bounce -gt 0) {
+      if ($useEdge -eq 'bottom') { $drawY = $drawY - $bounce }
+      elseif ($useEdge -eq 'top') { $drawY = $drawY + $bounce }
+      elseif ($useEdge -eq 'left') { $drawX = $drawX + $bounce }
+      else { $drawX = $drawX - $bounce }
+    }
+    if ($form.Width -ne $showSize -or $form.Height -ne $showSize) {
+      $form.Bounds = New-Object System.Drawing.Rectangle($drawX, $drawY, $showSize, $showSize)
     } elseif ($form.Left -ne $drawX -or $form.Top -ne $drawY) {
       $form.Location = New-Object System.Drawing.Point($drawX, $drawY)
     }
@@ -503,7 +541,7 @@ try {
       $tw = $toast.Width
       $th = $toast.Height
       $tx = $area.Left + [int](($area.Width - $tw) / 2)
-      $ty = $area.Top + 56
+      $ty = $area.Top + 80
       if ($toast.Left -ne $tx -or $toast.Top -ne $ty) { $toast.Location = New-Object System.Drawing.Point($tx, $ty) }
       if (-not $script:toastShown) {
         $null = $toast.Handle
@@ -539,5 +577,6 @@ try {
   try { if ($form.Handle -ne [IntPtr]::Zero) { [void][DockNative]::ShowWindow($form.Handle, 0) } } catch {}
   try { $form.Close(); $form.Dispose() } catch {}
   try { if ($script:bmp) { $script:bmp.Dispose() } } catch {}
+  try { if ($script:fxBmp) { $script:fxBmp.Dispose() } } catch {}
   Write-Output 'DOCK exit'
 }
