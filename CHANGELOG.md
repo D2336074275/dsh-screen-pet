@@ -1,3 +1,6 @@
+## 1.10.39 (2026-12-17)
+- Dock: while dragging inside the dock trigger zone, the vortex keeps spinning continuously (faster) until release; releasing in the zone immediately plays the suck-in vortex while the pet hides, with no toast banner on that path.
+
 ## 1.10.38 (2026-12-17)
 - Dock: when the pet pops back out from the dock icon, play the dsh-pet '点击回应-开心跃动' action animation so it visibly hops out.
 
