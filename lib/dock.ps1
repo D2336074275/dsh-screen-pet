@@ -337,13 +337,6 @@ function Trigger-Effect([string]$kind, [string]$text, [int]$durationMs) {
   Show-Toast $text $durationMs
 }
 
-function Start-EffectOnly([string]$kind, [int]$durationMs) {
-  $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-  $script:effectKind = $kind
-  $script:effectStart = $now
-  $script:effectUntil = $now + [Math]::Min($durationMs, 1300)
-}
-
 function Get-VortexCenter([int]$fallbackX, [int]$fallbackY) {
   try {
     $pr = [DockNative]::UnionPetRect()
@@ -354,7 +347,7 @@ function Get-VortexCenter([int]$fallbackX, [int]$fallbackY) {
   return @($fallbackX, $fallbackY)
 }
 
-function Draw-VortexFrame([double]$phase, [double]$spinPhase = -1.0) {
+function Draw-VortexFrame([double]$phase) {
   if (-not $script:vortexBmp) { return }
   $g = [System.Drawing.Graphics]::FromImage($script:vortexBmp)
   try {
@@ -366,10 +359,6 @@ function Draw-VortexFrame([double]$phase, [double]$spinPhase = -1.0) {
     $pi2 = [Math]::PI * 2.0
     $rot = $phase * $pi2 * 2.2
     $scale = 1.0 - 0.78 * $phase
-    if ($spinPhase -ge 0) {
-      $rot = $spinPhase * $pi2 * 2.2
-      $scale = 0.92
-    }
     if ($script:effectKind -eq 'restored') {
       $rot = -$phase * $pi2 * 2.2
       $scale = 0.28 + 0.72 * $phase
@@ -540,6 +529,7 @@ try {
     } else {
       if ($active -and -not $script:lastActive) {
         if ($script:zoneSuppressDock -and $nowMs -le $script:zoneSuppressUntil) {
+          Show-Toast $script:txtDocked 3500
           $script:zoneSuppressDock = $false
           $script:zoneSuppressUntil = 0
         } else {
@@ -612,12 +602,6 @@ try {
         Clear-DragSignal
         $script:dragSignalDirty = $false
       }
-      if ($script:zoneIn -and $script:effectKind -eq 'zone') {
-        Start-EffectOnly 'docked' 3500
-        $script:toastUntil = 0
-        $script:zoneSuppressDock = $true
-        $script:zoneSuppressUntil = $nowMs + 3500
-      }
       $script:dragActive = $false
       $script:zoneIn = $false
     }
@@ -681,23 +665,10 @@ try {
 
     $inEffect = $nowMs -lt $script:effectUntil
     $phase = 0.0
-    $zoneHold = $false
-    if ($script:effectKind -eq 'zone') {
-      if ($script:dragActive -and $script:zoneIn -and $leftDown) {
-        $zoneHold = $true
-        $inEffect = $true
-      } else {
-        $inEffect = $false
-      }
-    }
     if ($inEffect) {
-      if ($zoneHold) {
-        $phase = 0.12
-      } else {
-        $elapsed = $nowMs - $script:effectStart
-        $dur = [Math]::Max(1, $script:effectUntil - $script:effectStart)
-        $phase = [Math]::Min(1.0, $elapsed / [double]$dur)
-      }
+      $elapsed = $nowMs - $script:effectStart
+      $dur = [Math]::Max(1, $script:effectUntil - $script:effectStart)
+      $phase = [Math]::Min(1.0, $elapsed / [double]$dur)
     }
     if ($form.Width -ne $size -or $form.Height -ne $size) {
       $form.Bounds = New-Object System.Drawing.Rectangle($x, $y, $size, $size)
@@ -748,27 +719,10 @@ try {
       }
       if ($nowMs -ge $script:vortexNextDraw) {
         $script:vortexNextDraw = $nowMs + 16
+        Draw-VortexFrame $phase
         $fade = 1.0
-        if ($zoneHold) {
-          $half = [int]($script:vortexSize / 2)
-          $vcx = [int]$cur[0]
-          $vcy = [int]$cur[1]
-          $script:vortexCenterX = $vcx
-          $script:vortexCenterY = $vcy
-          $vx = $vcx - $half
-          $vy = $vcy - $half
-          if ($vortex.Left -ne $vx -or $vortex.Top -ne $vy) {
-            $vortex.Location = New-Object System.Drawing.Point($vx, $vy)
-          }
-          $spinElapsed = [Math]::Max(0, $nowMs - $script:effectStart)
-          $spinPhase = $spinElapsed / 550.0
-          Draw-VortexFrame $phase $spinPhase
-          $fade = [Math]::Min(1.0, $spinElapsed / 140.0)
-        } else {
-          Draw-VortexFrame $phase
-          if ($phase -lt 0.12) { $fade = $phase / 0.12 }
-          elseif ($phase -gt 0.78) { $fade = [Math]::Max(0.0, (1.0 - $phase) / 0.22) }
-        }
+        if ($phase -lt 0.12) { $fade = $phase / 0.12 }
+        elseif ($phase -gt 0.78) { $fade = [Math]::Max(0.0, (1.0 - $phase) / 0.22) }
         $vortex.Opacity = [double](0.72 * $fade)
         $vortex.Invalidate()
         [DockNative]::BringTopmost($vortex.Handle)
@@ -778,9 +732,6 @@ try {
       $script:vortexShown = $false
     }
 
-    if ($zoneHold -and $script:toastUntil -lt $nowMs + 500) {
-      $script:toastUntil = $nowMs + 500
-    }
     if ($nowMs -lt $script:toastUntil) {
       $tw = $toast.Width
       $th = $toast.Height
@@ -808,7 +759,7 @@ try {
       $script:lastHideAt = $nowMs
       $script:wasActive = $true
     } elseif ((-not $active) -and $script:wasActive) {
-      if (-not ($inEffect -and $script:effectKind -eq 'restored' -and $phase -lt 0.35)) {
+      if (-not ($inEffect -and $script:effectKind -eq 'restored' -and $phase -lt 0.5)) {
         Restore-PetWindows
         Invoke-PetRestoreAnim
         $script:wasActive = $false
