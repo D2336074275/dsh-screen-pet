@@ -30,6 +30,8 @@ public static class DockNative {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+  [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] public static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
   public static int[] Cursor() {
@@ -67,6 +69,32 @@ public static class DockNative {
       return true;
     }, IntPtr.Zero);
     return found;
+  }
+  public static void MakeLayeredClickThrough(IntPtr hWnd) {
+    int ex = GetWindowLong(hWnd, -20);
+    ex |= 0x00000020 | 0x08000000 | 0x00080000;
+    SetWindowLong(hWnd, -20, ex);
+  }
+  public static int[] UnionPetRect() {
+    int L = int.MaxValue, T = int.MaxValue, R = int.MinValue, B = int.MinValue;
+    bool any = false;
+    EnumWindows((h, l) => {
+      if (!IsWindowVisible(h)) return true;
+      var sb = new StringBuilder(512);
+      GetWindowText(h, sb, sb.Capacity);
+      var t = sb.ToString();
+      if (t.IndexOf("dsh-pet", StringComparison.OrdinalIgnoreCase) >= 0) {
+        RECT r;
+        if (GetWindowRect(h, out r)) {
+          any = true;
+          L = Math.Min(L, r.Left); T = Math.Min(T, r.Top);
+          R = Math.Max(R, r.Right); B = Math.Max(B, r.Bottom);
+        }
+      }
+      return true;
+    }, IntPtr.Zero);
+    if (!any) return null;
+    return new int[] { L, T, R, B };
   }
 }
 "@
@@ -201,11 +229,31 @@ try {
 } catch {}
 $toast.Controls.Add($toastLabel)
 
+$script:vortexSize = 540
+$vortex = New-Object System.Windows.Forms.Form
+$vortex.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
+$vortex.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+$vortex.ShowInTaskbar = $false
+$vortex.TopMost = $true
+$vortex.BackColor = [System.Drawing.Color]::FromArgb(255, 0, 255)
+$vortex.TransparencyKey = [System.Drawing.Color]::FromArgb(255, 0, 255)
+$vortex.Opacity = 0.0
+$vortex.Size = New-Object System.Drawing.Size($script:vortexSize, $script:vortexSize)
+try {
+  $dbPropV = [System.Windows.Forms.Control].GetProperty('DoubleBuffered', [System.Reflection.BindingFlags]'Instance,NonPublic')
+  if ($dbPropV) { $dbPropV.SetValue($vortex, $true, $null) }
+} catch {}
+$null = $vortex.Handle
+try { [DockNative]::MakeLayeredClickThrough($vortex.Handle) } catch {}
+$script:vortexBmp = New-Object System.Drawing.Bitmap($script:vortexSize, $script:vortexSize, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+$vortex.Add_Paint({
+  param($s, $e)
+  if ($script:vortexBmp) {
+    try { $e.Graphics.DrawImageUnscaled($script:vortexBmp, 0, 0) } catch {}
+  }
+})
+
 $script:bmp = $null
-$script:fxBmp = $null
-$script:fxSize = 0
-$script:fxSig = ''
-$script:formSize = 0
 $script:iconSig = ''
 $script:lastSize = 0
 $script:shown = $false
@@ -218,6 +266,11 @@ $script:toastText = ''
 $script:effectStart = 0
 $script:effectUntil = 0
 $script:effectKind = ''
+$script:vortexShown = $false
+$script:vortexForStart = -1
+$script:vortexCenterX = 0
+$script:vortexCenterY = 0
+$script:vortexNextDraw = 0
 
 function Show-Toast([string]$text, [int]$durationMs) {
   $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
@@ -244,6 +297,65 @@ function Trigger-Effect([string]$kind, [string]$text, [int]$durationMs) {
   $script:effectStart = $now
   $script:effectUntil = $now + [Math]::Min($durationMs, 1300)
   Show-Toast $text $durationMs
+}
+
+function Get-VortexCenter([int]$fallbackX, [int]$fallbackY) {
+  try {
+    $pr = [DockNative]::UnionPetRect()
+    if ($pr -and $pr.Length -ge 4) {
+      return @([int](($pr[0] + $pr[2]) / 2), [int](($pr[1] + $pr[3]) / 2))
+    }
+  } catch {}
+  return @($fallbackX, $fallbackY)
+}
+
+function Draw-VortexFrame([double]$phase) {
+  if (-not $script:vortexBmp) { return }
+  $g = [System.Drawing.Graphics]::FromImage($script:vortexBmp)
+  try {
+    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::None
+    $g.Clear([System.Drawing.Color]::FromArgb(255, 0, 255))
+    $S = $script:vortexSize
+    $c = [single]($S / 2.0)
+    $Rmax = [double]($S / 2.0 - 18)
+    $pi2 = [Math]::PI * 2.0
+    $rot = $phase * $pi2 * 1.8
+    $scale = 1.0 - 0.28 * $phase
+    $penW = New-Object System.Drawing.Pen([System.Drawing.Color]::White, [single]4)
+    $penC = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 120, 220, 255), [single]2.5)
+    $brushC = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 150, 230, 255))
+    try {
+      $steps = 64
+      for ($arm = 0; $arm -lt 3; $arm++) {
+        $pts = New-Object 'System.Drawing.PointF[]' ($steps + 1)
+        for ($i = 0; $i -le $steps; $i++) {
+          $s = $i / [double]$steps
+          $r = $Rmax * $scale * (1.0 - $s)
+          $ang = $arm * ($pi2 / 3.0) + $rot + $s * ($pi2 * 2.4)
+          $px = $c + [Math]::Cos($ang) * $r
+          $py = $c + [Math]::Sin($ang) * $r
+          $pts[$i] = New-Object System.Drawing.PointF([single]$px, [single]$py)
+        }
+        $g.DrawLines($penW, $pts)
+      }
+      $dots = 20
+      for ($j = 0; $j -lt $dots; $j++) {
+        $t = (($j / [double]$dots) + $phase * 0.9) % 1.0
+        $r = $Rmax * $scale * (1.0 - $t)
+        $ang = $j * ($pi2 / $dots) * 2.0 + $rot * 1.6 + $t * ($pi2 * 2.2)
+        $px = $c + [Math]::Cos($ang) * $r
+        $py = $c + [Math]::Sin($ang) * $r
+        $dr = [single](2.0 + 5.0 * (1.0 - $t))
+        $g.FillEllipse($brushC, [single]($px - $dr), [single]($py - $dr), [single]($dr * 2.0), [single]($dr * 2.0))
+      }
+      $ringR = [single](8.0 + 26.0 * (1.0 - $phase))
+      $g.DrawEllipse($penC, [single]($c - $ringR), [single]($c - $ringR), [single]($ringR * 2.0), [single]($ringR * 2.0))
+    } finally {
+      $penW.Dispose(); $penC.Dispose(); $brushC.Dispose()
+    }
+  } finally {
+    $g.Dispose()
+  }
 }
 
 function Get-IconFile {
@@ -316,9 +428,6 @@ function Build-Icon([int]$size) {
   $old = $script:bmp
   $script:bmp = $bmp
   if ($old) { try { $old.Dispose() } catch {} }
-  $script:fxSize = 0
-  $script:fxSig = ''
-  $script:formSize = 0
   Set-FormIconBitmap $bmp $size
 }
 
@@ -470,46 +579,16 @@ try {
     }
 
     $inEffect = $nowMs -lt $script:effectUntil
-    $bounce = 0
-    $showSize = $size
+    $phase = 0.0
     if ($inEffect) {
       $elapsed = $nowMs - $script:effectStart
       $dur = [Math]::Max(1, $script:effectUntil - $script:effectStart)
       $phase = [Math]::Min(1.0, $elapsed / [double]$dur)
-      $bounce = [int][Math]::Round([Math]::Abs([Math]::Sin($phase * [Math]::PI * 2.0)) * (1.0 - $phase) * 36.0)
-      $showSize = [int][Math]::Round($size * 1.5)
     }
-    if ($showSize -ne $script:formSize -or ($inEffect -and $script:fxSig -ne ($script:iconSig + '|' + $showSize))) {
-      if ($inEffect) {
-        if ($script:fxSize -ne $showSize -or $script:fxSig -ne ($script:iconSig + '|' + $showSize)) {
-          $oldFx = $script:fxBmp
-          $script:fxBmp = Build-IconBitmap $showSize
-          if ($oldFx) { try { $oldFx.Dispose() } catch {} }
-          $script:fxSize = $showSize
-          $script:fxSig = $script:iconSig + '|' + $showSize
-        }
-        Set-FormIconBitmap $script:fxBmp $showSize
-      } else {
-        Set-FormIconBitmap $script:bmp $size
-      }
-      $script:formSize = $showSize
-    }
-    $drawX = $x
-    $drawY = $y
-    if ($showSize -ne $size) {
-      $drawX = $x + [int][Math]::Round(($size - $showSize) / 2.0)
-      $drawY = $y + [int][Math]::Round(($size - $showSize) / 2.0)
-    }
-    if ($bounce -gt 0) {
-      if ($useEdge -eq 'bottom') { $drawY = $drawY - $bounce }
-      elseif ($useEdge -eq 'top') { $drawY = $drawY + $bounce }
-      elseif ($useEdge -eq 'left') { $drawX = $drawX + $bounce }
-      else { $drawX = $drawX - $bounce }
-    }
-    if ($form.Width -ne $showSize -or $form.Height -ne $showSize) {
-      $form.Bounds = New-Object System.Drawing.Rectangle($drawX, $drawY, $showSize, $showSize)
-    } elseif ($form.Left -ne $drawX -or $form.Top -ne $drawY) {
-      $form.Location = New-Object System.Drawing.Point($drawX, $drawY)
+    if ($form.Width -ne $size -or $form.Height -ne $size) {
+      $form.Bounds = New-Object System.Drawing.Rectangle($x, $y, $size, $size)
+    } elseif ($form.Left -ne $x -or $form.Top -ne $y) {
+      $form.Location = New-Object System.Drawing.Point($x, $y)
     }
     $hover = ($cur[0] -ge $x -and $cur[0] -lt ($x + $size) -and $cur[1] -ge $y -and $cur[1] -lt ($y + $size))
     $forceShow = $script:dragActive -or (-not $configured) -or $inEffect
@@ -537,6 +616,34 @@ try {
       }
     }
 
+    if ($inEffect) {
+      if ($script:vortexForStart -ne $script:effectStart) {
+        $script:vortexForStart = $script:effectStart
+        $vc = Get-VortexCenter ([int]($x + $size / 2.0)) ([int]($y + $size / 2.0))
+        $half = [int]($script:vortexSize / 2)
+        $vcx = [int]$vc[0]
+        $vcy = [int]$vc[1]
+        $script:vortexCenterX = $vcx
+        $script:vortexCenterY = $vcy
+        $script:vortexNextDraw = 0
+        $vortex.Location = New-Object System.Drawing.Point(($vcx - $half), ($vcy - $half))
+        [void][DockNative]::ShowWindow($vortex.Handle, 4)
+        $script:vortexShown = $true
+      }
+      if ($nowMs -ge $script:vortexNextDraw) {
+        $script:vortexNextDraw = $nowMs + 16
+        Draw-VortexFrame $phase
+        $fade = 1.0
+        if ($phase -lt 0.12) { $fade = $phase / 0.12 }
+        elseif ($phase -gt 0.78) { $fade = [Math]::Max(0.0, (1.0 - $phase) / 0.22) }
+        $vortex.Opacity = [double](0.86 * $fade)
+        $vortex.Invalidate()
+      }
+    } elseif ($script:vortexShown) {
+      [void][DockNative]::ShowWindow($vortex.Handle, 0)
+      $script:vortexShown = $false
+    }
+
     if ($nowMs -lt $script:toastUntil) {
       $tw = $toast.Width
       $th = $toast.Height
@@ -559,7 +666,7 @@ try {
     }
 
     $script:docked = $active
-    if ($active -and $nowMs - $script:lastHideAt -gt 500) {
+    if ($active -and $nowMs - $script:lastHideAt -gt 500 -and -not ($inEffect -and $script:effectKind -eq 'docked')) {
       Hide-PetWindows
       $script:lastHideAt = $nowMs
       $script:wasActive = $true
@@ -574,9 +681,11 @@ try {
   try { if ($toast.Handle -ne [IntPtr]::Zero) { [void][DockNative]::ShowWindow($toast.Handle, 0) } } catch {}
   try { $toast.Close(); $toast.Dispose() } catch {}
   try { $toastLabel.Dispose() } catch {}
+  try { if ($vortex.Handle -ne [IntPtr]::Zero) { [void][DockNative]::ShowWindow($vortex.Handle, 0) } } catch {}
+  try { $vortex.Close(); $vortex.Dispose() } catch {}
+  try { if ($script:vortexBmp) { $script:vortexBmp.Dispose() } } catch {}
   try { if ($form.Handle -ne [IntPtr]::Zero) { [void][DockNative]::ShowWindow($form.Handle, 0) } } catch {}
   try { $form.Close(); $form.Dispose() } catch {}
   try { if ($script:bmp) { $script:bmp.Dispose() } } catch {}
-  try { if ($script:fxBmp) { $script:fxBmp.Dispose() } } catch {}
   Write-Output 'DOCK exit'
 }
