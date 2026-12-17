@@ -648,7 +648,7 @@ try {
       $script:dragActive = $false
       $script:zoneIn = $false
     }
-    if ($script:dragActive -and ($posMode -eq 'follow' -or -not $configured)) {
+    if ($script:dragActive) {
       $dzL = $cur[0] - $area.Left
       $dzR = $area.Right - $cur[0]
       $dzT = $cur[1] - $area.Top
@@ -670,7 +670,7 @@ try {
 
     $useEdge = $edge
     $useOffset = $offset
-    if ($script:dragActive) {
+    if ($script:dragActive -and ($posMode -eq 'follow' -or -not $configured)) {
       $dl = $cur[0] - $area.Left
       $dr = $area.Right - $cur[0]
       $dt = $cur[1] - $area.Top
@@ -760,12 +760,17 @@ try {
     if ($inEffect) {
       if ($script:vortexForStart -ne $script:effectStart) {
         $script:vortexForStart = $script:effectStart
-        # Anchor on the pointer: while docking it is on the pet at release,
-        # while restoring it is on the dock icon at click.
-        $vc = @($cur[0], $cur[1])
+        # Follow mode anchors on the pointer; fixed mode anchors the suction
+        # on the fixed dock icon. Restore always anchors on the pointer/icon
+        # that was clicked.
         $half = [int]($script:vortexSize / 2)
-        $vcx = [int]$vc[0]
-        $vcy = [int]$vc[1]
+        if ($posMode -eq 'fixed' -and $configured -and $script:effectKind -ne 'restored') {
+          $vcx = [int]($x + $size / 2)
+          $vcy = [int]($y + $size / 2)
+        } else {
+          $vcx = [int]$cur[0]
+          $vcy = [int]$cur[1]
+        }
         $script:vortexCenterX = $vcx
         $script:vortexCenterY = $vcy
         $script:vortexNextDraw = 0
@@ -778,8 +783,13 @@ try {
         $fade = 1.0
         if ($zoneHold) {
           $half = [int]($script:vortexSize / 2)
-          $vcx = [int]$cur[0]
-          $vcy = [int]$cur[1]
+          if ($posMode -eq 'fixed' -and $configured) {
+            $vcx = [int]($x + $size / 2)
+            $vcy = [int]($y + $size / 2)
+          } else {
+            $vcx = [int]$cur[0]
+            $vcy = [int]$cur[1]
+          }
           $script:vortexCenterX = $vcx
           $script:vortexCenterY = $vcy
           $vx = $vcx - $half
