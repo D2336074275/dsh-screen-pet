@@ -1,3 +1,5 @@
+## 1.10.40
+- 修复热重载/禁用后旧插件实例仍会重启本地 TTS 与监听进程：引入 pluginDisposed 标志，停止后的重试、预热定时器和监听重启都不再拉起孤儿 python 进程（避免多个 CUDA 模型同时占用显存导致语音包 CUDA illegal memory access）。
 ## 1.10.39 (2026-12-17)
 - Dock: while dragging inside the dock trigger zone, the vortex keeps spinning continuously (faster) until release; releasing in the zone immediately plays the suck-in vortex while the pet hides, with no toast banner on that path.
 
