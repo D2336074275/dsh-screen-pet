@@ -583,6 +583,8 @@ try {
     }
     if ($offset -lt 0) { $offset = 0 }
     if ($offset -gt 1) { $offset = 1 }
+    $posMode = 'fixed'
+    if ($s.dockPositionMode -is [string] -and $s.dockPositionMode -eq 'follow') { $posMode = 'follow' }
 
     if (-not $script:uiInit) {
       $script:uiInit = $true
@@ -646,7 +648,7 @@ try {
       $script:dragActive = $false
       $script:zoneIn = $false
     }
-    if ($script:dragActive) {
+    if ($script:dragActive -and ($posMode -eq 'follow' -or -not $configured)) {
       $dzL = $cur[0] - $area.Left
       $dzR = $area.Right - $cur[0]
       $dzT = $cur[1] - $area.Top
