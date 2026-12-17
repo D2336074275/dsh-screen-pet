@@ -1,4 +1,8 @@
+## 1.10.38 (2026-12-17)
+- Dock: when the pet pops back out from the dock icon, play the dsh-pet '点击回应-开心跃动' action animation so it visibly hops out.
+
 ## 1.10.37 (2026-12-17)
+
 
 - 固定位置停靠：旋涡吸入动画改为在「拖动桌宠进入屏幕边缘触发区（距边 ≤200px）」的瞬间出现，而不是松手后才播放；拖入触发区时顶部显示「✓ 松手即可停靠」，松手停靠后保留橙色横幅提示、不重复播放旋涡。
 - 拖拽信号改由 dsh-pet helper 的真实拖动状态上报（`onPointerMove` 越过拖动阈值时上报开始、`onPointerUp` 上报结束，经 bridge 转发到 `/dsh-screen-pet/dock-drag`，写入 `~/.dsh/dsh-screen-pet/dock-drag.json`）；dock.ps1 不再用桌宠大窗口矩形判断拖拽，避免在窗口透明区域点击也误触发动画。

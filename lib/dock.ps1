@@ -211,6 +211,16 @@ function Restore-PetWindows {
   try { Remove-Item -LiteralPath $script:hiddenFile -Force -ErrorAction SilentlyContinue } catch {}
 }
 
+function Invoke-PetRestoreAnim {
+  try {
+    if ($Port -le 0) { return }
+    $body = '{"name":"\u70b9\u51fb\u56de\u5e94-\u5f00\u5fc3\u8dc3\u52a8"}'
+    $uri = "http://127.0.0.1:$Port/dsh-pet-7340/anim?pet=main&surface=desktop"
+    $r = Invoke-RestMethod -Method Post -Uri $uri -ContentType 'application/json' -Body $body -TimeoutSec 3
+    if ($r -and $r.ok) { Write-Output ("restore anim ok: " + $r.playbackId) }
+  } catch {}
+}
+
 $form = New-Object System.Windows.Forms.Form
 $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
 $form.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
@@ -751,6 +761,7 @@ try {
     } elseif ((-not $active) -and $script:wasActive) {
       if (-not ($inEffect -and $script:effectKind -eq 'restored' -and $phase -lt 0.35)) {
         Restore-PetWindows
+        Invoke-PetRestoreAnim
         $script:wasActive = $false
       }
     }
