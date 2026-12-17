@@ -1,7 +1,7 @@
 param(
   [int]$Port = 0,
   [int]$ParentPid = 0,
-  [int]$IntervalMs = 120,
+  [int]$IntervalMs = 8,
   [switch]$RestoreOnly,
   [switch]$InfoOnly,
   [switch]$CursorOnly,
@@ -119,6 +119,11 @@ function Test-Truthy($v, $default) {
   return $default
 }
 
+# These strings are kept as codepoints so the script stays ASCII-only for Windows PowerShell 5.1.
+$script:txtDocked = -join ([char[]]@(0x5DF2,0x505C,0x9760,0x20,0x00B7,0x20,0x70B9,0x51FB,0x56FE,0x6807,0x6062,0x590D))
+$script:txtConfigured = -join ([char[]]@(0x4F4D,0x7F6E,0x5DF2,0x8BBE,0x5B9A,0x20,0x00B7,0x20,0x62D6,0x5230,0x8FB9,0x7F18,0x677E,0x624B,0x505C,0x9760))
+$script:txtRestored = -join ([char[]]@(0x5DF2,0x6062,0x590D,0x684C,0x5BA0))
+
 $script:hidden = @()
 $script:hiddenFile = Join-Path $script:TouchDir 'dock-hidden.txt'
 function Save-Hidden {
@@ -161,6 +166,10 @@ $form.ShowInTaskbar = $false
 $form.TopMost = $true
 $form.BackColor = [System.Drawing.Color]::FromArgb(255, 77, 107, 254)
 $form.Cursor = [System.Windows.Forms.Cursors]::Hand
+try {
+  $dbProp = [System.Windows.Forms.Control].GetProperty('DoubleBuffered', [System.Reflection.BindingFlags]'Instance,NonPublic')
+  if ($dbProp) { $dbProp.SetValue($form, $true, $null) }
+} catch {}
 $form.Add_MouseClick({
   param($s, $e)
   if ($Port -gt 0) {
@@ -174,11 +183,62 @@ $form.Add_MouseClick({
   }
 })
 
+$toast = New-Object System.Windows.Forms.Form
+$toast.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
+$toast.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+$toast.ShowInTaskbar = $false
+$toast.TopMost = $true
+$toast.BackColor = [System.Drawing.Color]::FromArgb(28, 32, 46)
+$toastLabel = New-Object System.Windows.Forms.Label
+$toastLabel.Dock = [System.Windows.Forms.DockStyle]::Fill
+$toastLabel.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
+$toastLabel.ForeColor = [System.Drawing.Color]::White
+$toastLabel.BackColor = [System.Drawing.Color]::FromArgb(28, 32, 46)
+try {
+  $toastLabel.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', [single]10, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Point)
+} catch {}
+$toast.Controls.Add($toastLabel)
+
 $script:bmp = $null
 $script:iconSig = ''
 $script:lastSize = 0
 $script:shown = $false
 $script:docked = $false
+$script:curOpacity = 0.0
+$script:toastShown = $false
+$script:toastStart = 0
+$script:toastUntil = 0
+$script:toastText = ''
+$script:effectStart = 0
+$script:effectUntil = 0
+$script:effectKind = ''
+
+function Show-Toast([string]$text, [int]$durationMs) {
+  $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  $script:toastText = $text
+  $script:toastStart = $now
+  $script:toastUntil = $now + $durationMs
+  $toastLabel.Text = $text
+  try {
+    $g = $toast.CreateGraphics()
+    $sz = $g.MeasureString($text, $toastLabel.Font)
+    $g.Dispose()
+    $w = [int][Math]::Ceiling($sz.Width) + 28
+    if ($w -lt 120) { $w = 120 }
+    $h = [int][Math]::Ceiling($sz.Height) + 14
+    $toast.Size = New-Object System.Drawing.Size($w, $h)
+  } catch {
+    $toast.Size = New-Object System.Drawing.Size(220, 40)
+  }
+}
+
+function Trigger-Effect([string]$kind, [string]$text, [int]$durationMs) {
+  $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  $script:effectKind = $kind
+  $script:effectStart = $now
+  $script:effectUntil = $now + $durationMs
+  Show-Toast $text $durationMs
+}
 
 function Get-IconFile {
   try {
@@ -251,19 +311,54 @@ $script:pressOnPet = $false
 $script:dragActive = $false
 $script:pressX = 0
 $script:pressY = 0
+$script:lastActive = $false
+$script:lastConfigured = $false
+$script:firstSettings = $true
+$script:nextSettingsRead = 0
+$script:nextParentCheck = 0
+$script:nextIconCheck = 0
+$script:settings = $null
 try {
   while ($true) {
     [System.Windows.Forms.Application]::DoEvents()
-    if ($ParentPid -gt 0) {
+    $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    if ($ParentPid -gt 0 -and $nowMs -ge $script:nextParentCheck) {
+      $script:nextParentCheck = $nowMs + 1000
       $parent = Get-Process -Id $ParentPid -ErrorAction SilentlyContinue
       if (-not $parent) { break }
     }
-    $s = Read-Settings
+    if ($null -eq $script:settings -or $nowMs -ge $script:nextSettingsRead) {
+      $script:nextSettingsRead = $nowMs + 100
+      $fresh = Read-Settings
+      if ($null -ne $fresh) { $script:settings = $fresh }
+    }
+    $s = $script:settings
     if ($null -eq $s) { Start-Sleep -Milliseconds $IntervalMs; continue }
     $enabled = Test-Truthy $s.dockEnabled $false
     if (-not $enabled) { break }
     $active = Test-Truthy $s.dockActive $false
     $configured = Test-Truthy $s.dockConfigured $false
+
+    if ($script:firstSettings) {
+      $script:lastActive = $active
+      $script:lastConfigured = $configured
+      $script:firstSettings = $false
+      if ($active) {
+        Trigger-Effect 'docked' $script:txtDocked 1800
+      } elseif ($configured) {
+        Trigger-Effect 'configured' $script:txtConfigured 1800
+      }
+    } else {
+      if ($active -and -not $script:lastActive) {
+        Trigger-Effect 'docked' $script:txtDocked 1800
+      } elseif ($configured -and -not $script:lastConfigured -and -not $active) {
+        Trigger-Effect 'configured' $script:txtConfigured 1800
+      } elseif ((-not $active) -and $script:lastActive) {
+        Trigger-Effect 'restored' $script:txtRestored 1400
+      }
+      $script:lastActive = $active
+      $script:lastConfigured = $configured
+    }
 
     $size = 64
     if ($null -ne $s.dockIconSize) {
@@ -286,13 +381,17 @@ try {
     if ($offset -lt 0) { $offset = 0 }
     if ($offset -gt 1) { $offset = 1 }
 
-    $iconFile = Get-IconFile
-    $sig = ''
-    if ($iconFile) { $sig = $iconFile.FullName + '|' + $iconFile.LastWriteTimeUtc.Ticks }
-    if ($size -ne $script:lastSize -or $sig -ne $script:iconSig) {
-      Build-Icon $size
-      $script:lastSize = $size
-      $script:iconSig = $sig
+    if ($size -ne $script:lastSize) { $script:nextIconCheck = 0 }
+    if ($nowMs -ge $script:nextIconCheck) {
+      $script:nextIconCheck = $nowMs + 400
+      $iconFile = Get-IconFile
+      $sig = ''
+      if ($iconFile) { $sig = $iconFile.FullName + '|' + $iconFile.LastWriteTimeUtc.Ticks }
+      if ($size -ne $script:lastSize -or $sig -ne $script:iconSig) {
+        Build-Icon $size
+        $script:lastSize = $size
+        $script:iconSig = $sig
+      }
     }
 
     $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
@@ -352,30 +451,84 @@ try {
       $y = $area.Bottom - $size - $margin
     }
 
+    $inEffect = $nowMs -lt $script:effectUntil
+    $bounce = 0
+    if ($inEffect) {
+      $elapsed = $nowMs - $script:effectStart
+      $dur = [Math]::Max(1, $script:effectUntil - $script:effectStart)
+      $phase = [Math]::Min(1.0, $elapsed / [double]$dur)
+      $bounce = [int][Math]::Round([Math]::Abs([Math]::Sin($phase * [Math]::PI * 2.0)) * (1.0 - $phase) * 14.0)
+    }
+    $drawX = $x
+    $drawY = $y
+    if ($bounce -gt 0) {
+      if ($useEdge -eq 'bottom') { $drawY = $y - $bounce }
+      elseif ($useEdge -eq 'top') { $drawY = $y + $bounce }
+      elseif ($useEdge -eq 'left') { $drawX = $x + $bounce }
+      else { $drawX = $x - $bounce }
+    }
     if ($form.Width -ne $size -or $form.Height -ne $size) {
-      $form.Bounds = New-Object System.Drawing.Rectangle($x, $y, $size, $size)
-    } elseif ($form.Left -ne $x -or $form.Top -ne $y) {
-      $form.Location = New-Object System.Drawing.Point($x, $y)
+      $form.Bounds = New-Object System.Drawing.Rectangle($drawX, $drawY, $size, $size)
+    } elseif ($form.Left -ne $drawX -or $form.Top -ne $drawY) {
+      $form.Location = New-Object System.Drawing.Point($drawX, $drawY)
     }
     $hover = ($cur[0] -ge $x -and $cur[0] -lt ($x + $size) -and $cur[1] -ge $y -and $cur[1] -lt ($y + $size))
-    $forceShow = $script:dragActive -or (-not $configured)
+    $forceShow = $script:dragActive -or (-not $configured) -or $inEffect
     $want = $opacity
     if ($hover) { $want = 1.0 }
     if ($forceShow) { $want = 1.0 }
-    if ($forceShow -or $hover -or $opacity -gt 0.01) {
-      if (-not $script:shown) {
+    if (-not $script:shown) {
+      if ($want -gt 0.01) {
         $null = $form.Handle
         [void][DockNative]::ShowWindow($form.Handle, 4)
         $script:shown = $true
+        $script:curOpacity = 0.0
+        $form.Opacity = 0.0
       }
-      if ([Math]::Abs($form.Opacity - $want) -gt 0.01) { $form.Opacity = $want }
-    } elseif ($script:shown) {
-      # Fully transparent and not hovered: hide so the invisible icon does not block clicks underneath.
-      [void][DockNative]::ShowWindow($form.Handle, 0)
-      $script:shown = $false
     }
+    if ($script:shown) {
+      if ($script:curOpacity -lt $want) { $script:curOpacity = [Math]::Min($want, $script:curOpacity + 0.22) }
+      elseif ($script:curOpacity -gt $want) { $script:curOpacity = [Math]::Max($want, $script:curOpacity - 0.12) }
+      if ([Math]::Abs($script:curOpacity - $want) -lt 0.01) { $script:curOpacity = $want }
+      if ([Math]::Abs($form.Opacity - $script:curOpacity) -gt 0.004) { $form.Opacity = $script:curOpacity }
+      if ($want -le 0.01 -and $script:curOpacity -le 0.01) {
+        # Fully transparent and not hovered: hide so the invisible icon does not block clicks underneath.
+        [void][DockNative]::ShowWindow($form.Handle, 0)
+        $script:shown = $false
+      }
+    }
+
+    if ($nowMs -lt $script:toastUntil) {
+      $tw = $toast.Width
+      $th = $toast.Height
+      $pad = 12
+      $tx = $x
+      $ty = $y
+      if ($useEdge -eq 'bottom') { $tx = $x + [int](($size - $tw) / 2); $ty = $y - $th - $pad }
+      elseif ($useEdge -eq 'top') { $tx = $x + [int](($size - $tw) / 2); $ty = $y + $size + $pad }
+      elseif ($useEdge -eq 'left') { $tx = $x + $size + $pad; $ty = $y + [int](($size - $th) / 2) }
+      else { $tx = $x - $tw - $pad; $ty = $y + [int](($size - $th) / 2) }
+      if ($tx -lt $area.Left + 4) { $tx = $area.Left + 4 }
+      if ($tx + $tw -gt $area.Right - 4) { $tx = $area.Right - $tw - 4 }
+      if ($ty -lt $area.Top + 4) { $ty = $area.Top + 4 }
+      if ($ty + $th -gt $area.Bottom - 4) { $ty = $area.Bottom - $th - 4 }
+      if ($toast.Left -ne $tx -or $toast.Top -ne $ty) { $toast.Location = New-Object System.Drawing.Point($tx, $ty) }
+      if (-not $script:toastShown) {
+        $null = $toast.Handle
+        [void][DockNative]::ShowWindow($toast.Handle, 4)
+        $script:toastShown = $true
+        $toast.Opacity = 1.0
+      }
+      $remain = $script:toastUntil - $nowMs
+      $alpha = 1.0
+      if ($remain -lt 350) { $alpha = [Math]::Max(0.04, $remain / 350.0) }
+      if ([Math]::Abs($toast.Opacity - $alpha) -gt 0.01) { $toast.Opacity = $alpha }
+    } elseif ($script:toastShown) {
+      [void][DockNative]::ShowWindow($toast.Handle, 0)
+      $script:toastShown = $false
+    }
+
     $script:docked = $active
-    $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     if ($active -and $nowMs - $script:lastHideAt -gt 500) {
       Hide-PetWindows
       $script:lastHideAt = $nowMs
@@ -388,6 +541,9 @@ try {
   }
 } finally {
   Restore-PetWindows
+  try { if ($toast.Handle -ne [IntPtr]::Zero) { [void][DockNative]::ShowWindow($toast.Handle, 0) } } catch {}
+  try { $toast.Close(); $toast.Dispose() } catch {}
+  try { $toastLabel.Dispose() } catch {}
   try { if ($form.Handle -ne [IntPtr]::Zero) { [void][DockNative]::ShowWindow($form.Handle, 0) } } catch {}
   try { $form.Close(); $form.Dispose() } catch {}
   try { if ($script:bmp) { $script:bmp.Dispose() } } catch {}
