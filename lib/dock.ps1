@@ -28,6 +28,7 @@ public static class DockNative {
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
   [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
   [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
@@ -74,6 +75,9 @@ public static class DockNative {
     int ex = GetWindowLong(hWnd, -20);
     ex |= 0x00000020 | 0x08000000 | 0x00080000;
     SetWindowLong(hWnd, -20, ex);
+  }
+  public static void BringTopmost(IntPtr hWnd) {
+    SetWindowPos(hWnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
   }
   public static int[] UnionPetRect() {
     int L = int.MaxValue, T = int.MaxValue, R = int.MinValue, B = int.MinValue;
@@ -147,11 +151,30 @@ function Test-Truthy($v, $default) {
   return $default
 }
 
+function Read-DragSignal {
+  try {
+    $f = Join-Path $script:TouchDir 'dock-drag.json'
+    if (-not [System.IO.File]::Exists($f)) { return $false }
+    $txt = [System.IO.File]::ReadAllText($f, [System.Text.Encoding]::UTF8)
+    return ($txt -match '"active"\s*:\s*true')
+  } catch {
+    return $false
+  }
+}
+
+function Clear-DragSignal {
+  try {
+    $f = Join-Path $script:TouchDir 'dock-drag.json'
+    [System.IO.File]::WriteAllText($f, '{"active":false,"x":0,"y":0,"at":0}', (New-Object System.Text.UTF8Encoding($false)))
+  } catch {}
+}
+
 # These strings are kept as codepoints so the script stays ASCII-only for Windows PowerShell 5.1.
 $script:txtCheck = [string][char]0x2713 + ' '
 $script:txtDocked = $script:txtCheck + -join ([char[]]@(0x5DF2,0x505C,0x9760,0x20,0x00B7,0x20,0x70B9,0x51FB,0x56FE,0x6807,0x6062,0x590D,0x684C,0x5BA0))
 $script:txtConfigured = $script:txtCheck + -join ([char[]]@(0x4F4D,0x7F6E,0x5DF2,0x8BBE,0x5B9A,0x20,0x00B7,0x20,0x62D6,0x5230,0x8FB9,0x7F18,0x677E,0x624B,0x505C,0x9760))
 $script:txtRestored = $script:txtCheck + -join ([char[]]@(0x5DF2,0x6062,0x590D,0x684C,0x5BA0))
+$script:txtZone = $script:txtCheck + -join ([char[]]@(0x677E,0x624B,0x5373,0x53EF,0x505C,0x9760))
 
 $script:hidden = @()
 $script:hiddenFile = Join-Path $script:TouchDir 'dock-hidden.txt'
@@ -266,6 +289,11 @@ $script:toastText = ''
 $script:effectStart = 0
 $script:effectUntil = 0
 $script:effectKind = ''
+$script:zoneIn = $false
+$script:zoneSuppressDock = $false
+$script:zoneSuppressUntil = 0
+$script:nextDragRead = 0
+$script:dragSignalDirty = $false
 $script:vortexShown = $false
 $script:vortexForStart = -1
 $script:vortexCenterX = 0
@@ -449,11 +477,7 @@ function Build-Icon([int]$size) {
 
 $script:lastHideAt = 0
 $script:wasActive = $false
-$script:pressActive = $false
-$script:pressOnPet = $false
 $script:dragActive = $false
-$script:pressX = 0
-$script:pressY = 0
 $script:lastActive = $false
 $script:lastConfigured = $false
 $script:firstSettings = $true
@@ -461,6 +485,7 @@ $script:nextSettingsRead = 0
 $script:nextParentCheck = 0
 $script:nextIconCheck = 0
 $script:settings = $null
+Clear-DragSignal
 try {
   while ($true) {
     [System.Windows.Forms.Application]::DoEvents()
@@ -493,7 +518,15 @@ try {
       }
     } else {
       if ($active -and -not $script:lastActive) {
-        Trigger-Effect 'docked' $script:txtDocked 3500
+        if ($script:zoneSuppressDock -and $nowMs -le $script:zoneSuppressUntil) {
+          Show-Toast $script:txtDocked 3500
+          $script:zoneSuppressDock = $false
+          $script:zoneSuppressUntil = 0
+        } else {
+          $script:zoneSuppressDock = $false
+          $script:zoneSuppressUntil = 0
+          Trigger-Effect 'docked' $script:txtDocked 3500
+        }
       } elseif ($configured -and -not $script:lastConfigured -and -not $active) {
         Trigger-Effect 'configured' $script:txtConfigured 3500
       } elseif ((-not $active) -and $script:lastActive) {
@@ -540,20 +573,46 @@ try {
     $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     $cur = [DockNative]::Cursor()
     $leftDown = (([int][DockNative]::GetAsyncKeyState(1)) -band 0x8000) -ne 0
-    if ($leftDown -and -not $script:pressActive) {
-      $script:pressActive = $true
-      $script:pressOnPet = [DockNative]::CursorOnPet($cur[0], $cur[1])
-      $script:pressX = $cur[0]
-      $script:pressY = $cur[1]
+    if ($nowMs -ge $script:nextDragRead) {
+      $script:nextDragRead = $nowMs + 40
+      $reportedDrag = Read-DragSignal
+      $nextDrag = $leftDown -and $reportedDrag
+      if ($nextDrag -and -not $script:dragActive) {
+        $script:zoneIn = $false
+        $script:zoneSuppressDock = $false
+        $script:zoneSuppressUntil = 0
+      }
+      $script:dragActive = $nextDrag
+    }
+    if ($leftDown) {
+      if ($script:dragActive) { $script:dragSignalDirty = $true }
+    } else {
+      if ($script:dragActive) { $script:dragSignalDirty = $true }
+      if ($script:dragSignalDirty) {
+        Clear-DragSignal
+        $script:dragSignalDirty = $false
+      }
       $script:dragActive = $false
-    } elseif ($leftDown -and $script:pressActive -and -not $script:dragActive -and $script:pressOnPet) {
-      $mdx = $cur[0] - $script:pressX
-      $mdy = $cur[1] - $script:pressY
-      if ([Math]::Abs($mdx) + [Math]::Abs($mdy) -gt 8) { $script:dragActive = $true }
-    } elseif (-not $leftDown) {
-      $script:pressActive = $false
-      $script:pressOnPet = $false
-      $script:dragActive = $false
+      $script:zoneIn = $false
+    }
+    if ($script:dragActive) {
+      $dzL = $cur[0] - $area.Left
+      $dzR = $area.Right - $cur[0]
+      $dzT = $cur[1] - $area.Top
+      $dzB = $area.Bottom - $cur[1]
+      $dzNearest = $dzR
+      if ($dzL -lt $dzNearest) { $dzNearest = $dzL }
+      if ($dzT -lt $dzNearest) { $dzNearest = $dzT }
+      if ($dzB -lt $dzNearest) { $dzNearest = $dzB }
+      $inZone = ($dzNearest -le 200)
+      if ($inZone -and -not $script:zoneIn) {
+        $script:zoneSuppressDock = $true
+        $script:zoneSuppressUntil = $nowMs + 2500
+        Trigger-Effect 'zone' $script:txtZone 2000
+      }
+      $script:zoneIn = $inZone
+    } else {
+      $script:zoneIn = $false
     }
 
     $useEdge = $edge
@@ -656,6 +715,7 @@ try {
         elseif ($phase -gt 0.78) { $fade = [Math]::Max(0.0, (1.0 - $phase) / 0.22) }
         $vortex.Opacity = [double](0.72 * $fade)
         $vortex.Invalidate()
+        [DockNative]::BringTopmost($vortex.Handle)
       }
     } elseif ($script:vortexShown) {
       [void][DockNative]::ShowWindow($vortex.Handle, 0)
@@ -684,7 +744,7 @@ try {
     }
 
     $script:docked = $active
-    if ($active -and $nowMs - $script:lastHideAt -gt 500 -and -not ($inEffect -and $script:effectKind -eq 'docked' -and $phase -lt 0.62)) {
+    if ($active -and $nowMs - $script:lastHideAt -gt 500 -and -not ($inEffect -and ($script:effectKind -eq 'docked' -or $script:effectKind -eq 'zone') -and $phase -lt 0.62)) {
       Hide-PetWindows
       $script:lastHideAt = $nowMs
       $script:wasActive = $true
