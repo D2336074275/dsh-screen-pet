@@ -648,26 +648,6 @@ try {
       $script:dragActive = $false
       $script:zoneIn = $false
     }
-    if ($script:dragActive) {
-      $dzL = $cur[0] - $area.Left
-      $dzR = $area.Right - $cur[0]
-      $dzT = $cur[1] - $area.Top
-      $dzB = $area.Bottom - $cur[1]
-      $dzNearest = $dzR
-      if ($dzL -lt $dzNearest) { $dzNearest = $dzL }
-      if ($dzT -lt $dzNearest) { $dzNearest = $dzT }
-      if ($dzB -lt $dzNearest) { $dzNearest = $dzB }
-      $inZone = ($dzNearest -le 200)
-      if ($inZone -and -not $script:zoneIn) {
-        $script:zoneSuppressDock = $true
-        $script:zoneSuppressUntil = $nowMs + 2500
-        Trigger-Effect 'zone' $script:txtZone 2000
-      }
-      $script:zoneIn = $inZone
-    } else {
-      $script:zoneIn = $false
-    }
-
     $useEdge = $edge
     $useOffset = $offset
     if ($script:dragActive -and ($posMode -eq 'follow' -or -not $configured)) {
@@ -704,6 +684,36 @@ try {
     } else {
       $x = $area.Left + [int][Math]::Round($useOffset * [Math]::Max(0, $area.Width - $size - 2 * $margin)) + $margin
       $y = $area.Bottom - $size - $margin
+    }
+
+    if ($script:dragActive) {
+      if ($posMode -eq 'fixed' -and $configured) {
+        # Fixed mode: only trigger once the dragged pet reaches the vortex
+        # around the fixed dock icon, not merely anywhere near a screen edge.
+        $icx = $x + [double]$size / 2.0
+        $icy = $y + [double]$size / 2.0
+        $zdx = [double]$cur[0] - $icx
+        $zdy = [double]$cur[1] - $icy
+        $inZone = (($zdx * $zdx + $zdy * $zdy) -le (240.0 * 240.0))
+      } else {
+        $dzL = $cur[0] - $area.Left
+        $dzR = $area.Right - $cur[0]
+        $dzT = $cur[1] - $area.Top
+        $dzB = $area.Bottom - $cur[1]
+        $dzNearest = $dzR
+        if ($dzL -lt $dzNearest) { $dzNearest = $dzL }
+        if ($dzT -lt $dzNearest) { $dzNearest = $dzT }
+        if ($dzB -lt $dzNearest) { $dzNearest = $dzB }
+        $inZone = ($dzNearest -le 200)
+      }
+      if ($inZone -and -not $script:zoneIn) {
+        $script:zoneSuppressDock = $true
+        $script:zoneSuppressUntil = $nowMs + 2500
+        Trigger-Effect 'zone' $script:txtZone 2000
+      }
+      $script:zoneIn = $inZone
+    } else {
+      $script:zoneIn = $false
     }
 
     $inEffect = $nowMs -lt $script:effectUntil
