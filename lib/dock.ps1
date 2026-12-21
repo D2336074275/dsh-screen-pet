@@ -641,6 +641,13 @@ try {
         $script:dragSignalDirty = $false
       }
       if ($script:zoneIn -and $script:effectKind -eq 'zone') {
+        if ($posMode -eq 'fixed' -and $configured -and $Port -gt 0) {
+          # Fixed dock: releasing anywhere inside the vortex absorbs and docks the pet
+          # immediately, without waiting for the helper's delayed drop round-trip.
+          try {
+            Invoke-RestMethod -Method Post -Uri ("http://127.0.0.1:$Port/dsh-screen-pet/dock/park") -ContentType 'application/json' -Body '{}' -TimeoutSec 2 | Out-Null
+          } catch {}
+        }
         Start-EffectOnly 'docked' 3500
         $script:zoneSuppressDock = $true
         $script:zoneSuppressUntil = $nowMs + 3500
@@ -694,7 +701,8 @@ try {
         $icy = $y + [double]$size / 2.0
         $zdx = [double]$cur[0] - $icx
         $zdy = [double]$cur[1] - $icy
-        $inZone = (($zdx * $zdx + $zdy * $zdy) -le (240.0 * 240.0))
+        $vortexRadius = [double]($script:vortexSize / 2)
+        $inZone = (($zdx * $zdx + $zdy * $zdy) -le ($vortexRadius * $vortexRadius))
       } else {
         $dzL = $cur[0] - $area.Left
         $dzR = $area.Right - $cur[0]
