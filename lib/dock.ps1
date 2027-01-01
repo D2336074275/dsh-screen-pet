@@ -863,7 +863,13 @@ try {
         $script:wasActive = $false
       }
     }
-    Start-Sleep -Milliseconds $IntervalMs
+    # Only run at the full animation rate while an effect or drag is active.
+    # Idle polling at 125 Hz burned CPU for a hidden/static icon and stole
+    # time from the desktop pet's software-rendered drag animation.
+    $sleepMs = 33
+    if ($script:dragActive) { $sleepMs = 16 }
+    if ($inEffect -or $nowMs -lt $script:toastUntil) { $sleepMs = $IntervalMs }
+    Start-Sleep -Milliseconds $sleepMs
   }
 } finally {
   Restore-PetWindows
