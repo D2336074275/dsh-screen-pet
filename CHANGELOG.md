@@ -1,3 +1,6 @@
+## 1.10.65 (2027-01-01)
+- 修复运行时副本每 30 秒被整目录复制导致拖动再次卡顿：`ensurePetRuntimeCopy()` 增加源版本/时间戳签名缓存（`runtime-source.json`），源未变时直接复用；30 秒 keepalive 只保证 native mover 与 watchdog 存活，不再重复调用 `ensurePetInstalled()` 和重打补丁。
+
 ## 1.10.64 (2027-01-01)
 - 改为非侵入式运行时注入：不再修改 `~/.dsh/profiles/desktop/node_modules/dsh-pet` 下的任何文件；插件启动时把 `dsh-pet` 的 Electron helper 复制到 `~/.dsh/dsh-screen-pet/dsh-pet-runtime/runtime/electron-helper`，只在副本上打桌宠补丁，并重定向 `dsh-pet` 宿主进程里的 `child_process.spawn` 让它启动该副本。桌宠原版包保持干净，补丁随插件启停生效。
 
